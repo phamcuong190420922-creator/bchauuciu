@@ -1,0 +1,1327 @@
+local v1 = ""
+local v2 = syn and syn.request or http_request or request or (http and http.request)
+local function v3(p4, p5)
+    if type(v2) ~= "function" or type(p4) ~= "string" or p4 == "" then
+        return false
+    end
+    local v6, v7 = pcall(function()
+        return v2({
+            Url = p4,
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = game:GetService("HttpService"):JSONEncode(p5)
+        })
+    end)
+    local v8 = v6 and (type(v7) == "table") and tonumber(v7.StatusCode or v7.Status)
+    if not v8 or v8 < 200 or v8 >= 300 then
+        warn("[Vape Hub] Progress webhook failed (HTTP " .. tostring(v8 or "unavailable") .. ")")
+        return false
+    end
+    return true
+end
+do
+    local v9 = getgenv()
+    local v10 = 4
+    local v11 = v9.VapeHunterCapeController
+    if not v11 or v11.Version ~= v10 then
+        if v11 then
+            v11.equipped = false
+        end
+        local v12 = { Version = v10, equipped = false, nextInventory = 0, nextEquip = 0 }
+        local v13 = {
+            ["Pilot Helmet"] = 130,
+            ["Hunter Cape (Black)"] = 80,
+            ["Hunter Cape (Green)"] = 80,
+            ["Hunter Cape (Red)"] = 80,
+            ["Bandanna (Black)"] = 80,
+            ["Bandanna (Green)"] = 80,
+            ["Bandanna (Red)"] = 80,
+            ["Dojo Belt (Black)"] = 80,
+            ["Headband (Black)"] = 70,
+            ["Dojo Belt (Red)"] = 60,
+            ["Headband (Red)"] = 60,
+            ["Jaw Shield"] = 50,
+            ["Pretty Helmet"] = 50,
+            ["Shark Tooth Necklace"] = 50,
+            ["Tooth Necklace"] = 50,
+            ["Dino Hood"] = 50,
+            ["Easter Bunny Cape"] = 50,
+            ["Frosty Helmet"] = 50,
+            ["Dojo Belt (Purple)"] = 40,
+            ["Headband (Purple)"] = 40,
+            ["Ghoul Mask"] = 35,
+            ["Dojo Belt (Blue)"] = 30,
+            ["Headband (Blue)"] = 30,
+            ["Santa Hat"] = 30,
+            ["Kitsune Ribbon"] = 30,
+            ["Divine Cloak"] = 30,
+            ["Oni Helmet"] = 30,
+            ["Swan Glasses"] = 25,
+            ["Feathered Visage"] = 25,
+            ["Dojo Belt (Green)"] = 20,
+            ["Headband (Green)"] = 20,
+            ["Elf Hat"] = 20,
+            ["Peppermint Helmet"] = 20,
+            ["Pumpkin Mask"] = 20,
+            ["Red Ribbon"] = 20,
+            ["Cool Shades"] = 17.5,
+            ["Dojo Belt (Yellow)"] = 15,
+            ["Dojo Belt (Orange)"] = 15,
+            ["Headband (Yellow)"] = 15,
+            ["Headband (Orange)"] = 15,
+            ["Cupid's Top Hat"] = 14,
+            ["Romantic Bouquet"] = 14,
+            ["Dojo Belt (White)"] = 10,
+            ["Headband (White)"] = 10
+        }
+        local v14, v15 = {}, v13
+        for v16 in pairs(v13) do
+            table.insert(v14, v16)
+        end
+        table.sort(v14, function(p17, p18)
+            if v13[p17] == v13[p18] then
+                local v19, v20 = p17:find("Hunter Cape", 1, true), p18:find("Hunter Cape", 1, true)
+                if v19 ~= nil ~= (v20 ~= nil) then
+                    return v19 ~= nil
+                end
+                return p17 < p18
+            end
+            return v13[p17] > v13[p18]
+        end)
+        v12.Bonuses = v13
+        local v21, v22, v23
+        v9.VapeHunterCapeController = v12
+        v9.VapeHunterTweenSpeed = function(p24)
+            return v12.equipped and 325 or p24
+        end
+        local function v25(p26)
+            local v27 = game:GetService("ReplicatedStorage")
+            local v28 = v27:FindFirstChild("ItemReplicationService")
+            local v29 = v27:FindFirstChild("ItemConfig")
+            if not v28 or not v29 or not v28:FindFirstChild("KEYS") then
+                return nil
+            end
+            v21 = v21 or require(v28)
+            v22 = v22 or require(v28.KEYS)
+            v23 = v23 or require(v29)
+            if v21.IsInitialized == false then
+                return nil
+            end
+            local v30, v31 = pcall(function()
+                return v21:GetItems(v22.QUANTITY)
+            end)
+            if not v30 or type(v31) ~= "table" or next(v31) == nil then
+                local v32 = v21._UserCache or v21.UserCache
+                local v33 = v32 and v32[p26.UserId]
+                if v33 then
+                    v31 = v33:GetItems(v22.QUANTITY)
+                end
+            end
+            if type(v31) ~= "table" then
+                return nil
+            end
+            local v34 = {}
+            for v35, v36 in pairs(v31) do
+                if v36.ItemId and ((tonumber(v36.Value) or 0) > 0) then
+                    local v37, v38 = pcall(function()
+                        return v23.match(v36.ItemId):unwrap()
+                    end)
+                    if v37 and v38 then
+                        local v39, v40 = v38.Index or {}, v38.Display or {}
+                        for v41, v42 in pairs({ v39.DebugLabel, v39.StorageKey, v40.Name }) do
+                            if type(v42) == "string" then
+                                local v43 = v42:gsub("%s*%[.-%]%s*$", "")
+                                if v15[v43] then
+                                    v34[v43] = v36
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            for v44, v45 in ipairs(v14) do
+                if v34[v45] then
+                    return v45, v34[v45]
+                end
+            end
+        end
+        local function v46()
+            local v47 = game:GetService("Players").LocalPlayer
+            local v48 = v47 and v47.Character
+            local v49 = v48 and v48:FindFirstChildOfClass("Humanoid")
+            v12.equipped = false
+            if not v49 or v49.Health <= 0 then
+                return
+            end
+            local v50
+            for v51, v52 in ipairs(v48:GetChildren()) do
+                if v15[v52.Name] and not v52:IsA("Tool") or (v52:IsA("StringValue") and v15[v52.Value]) then
+                    local v53 = v15[v52.Name] and v52.Name or v52.Value
+                    if not v50 or v13[v53] > v13[v50] then
+                        v50 = v53
+                    end
+                end
+            end
+            local v54 = v47:FindFirstChild("Data")
+            local v55 = v54 and v54:FindFirstChild("Accessory")
+            if v55 and v55:IsA("StringValue") and v15[v55.Value] then
+                v50 = v55.Value
+            end
+            local v56 = game:GetService("ReplicatedStorage")
+            local v57 = v56:FindFirstChild("ItemReplicationService")
+            local v58 = v56:FindFirstChild("ItemConfig")
+            if v57 and v58 and v57:FindFirstChild("KEYS") then
+                v21 = v21 or require(v57)
+                v22 = v22 or require(v57.KEYS)
+                v23 = v23 or require(v58)
+                if v21.IsInitialized ~= false then
+                    local v59 = v21._UserCache or v21.UserCache
+                    local v60 = v59 and v59[v47.UserId]
+                    local v61 = v60 and v60:GetItems(v22.IS_EQUIPPED) or v21:GetItems(v22.IS_EQUIPPED)
+                    for v62, v63 in pairs(v61 or {}) do
+                        if v63.Value == true then
+                            local v64, v65 = pcall(function()
+                                return v23.match(v63.ItemId):unwrap()
+                            end)
+                            local v66 = v64 and v65 and v65.Index and v65.Index.StorageKey
+                            if v66 and v15[v66] and (not v50 or v13[v66] > v13[v50]) then
+                                v50 = v66
+                            end
+                        end
+                    end
+                end
+            end
+            v12.equipped = v50 ~= nil
+            v12.Accessory = v50
+            v12.MovementBonus = v50 and v13[v50] or 0
+            v12.LastError = nil
+            if os.clock() < v12.nextEquip then
+                return
+            end
+            local v67 = v47:FindFirstChild("Backpack")
+            for v68, v69 in ipairs(v14) do
+                local v70 = v67 and v67:FindFirstChild(v69) or v48:FindFirstChild(v69)
+                if v70 and v70:IsA("Tool") and (not v50 or v13[v69] > v13[v50]) then
+                    v12.nextEquip = os.clock() + 3
+                    v49:EquipTool(v70)
+                    return
+                end
+            end
+            if os.clock() < v12.nextInventory then
+                return
+            end
+            v12.nextInventory = os.clock() + 5
+            local v71, v72 = v25(v47)
+            if v9.VapeHunterCapeController ~= v12 or v47.Character ~= v48 then
+                return
+            end
+            v12.OwnedCape = v71
+            if not v71 or (v50 and (v13[v71] <= v13[v50])) then
+                return
+            end
+            local v73 = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+            local v74 = v73 and v73:FindFirstChild("CommF_")
+            if not v74 then
+                return
+            end
+            v12.nextEquip = os.clock() + 3
+            local v75 = v72 and v72.NetworkedUID
+            v12.OwnedUID = v75
+            v12.LastEquipResult = v74.InvokeServer(v74, "LoadItem", v75 or v71)
+        end
+        task.spawn(function()
+            local v76 = setthreadidentity or setidentity or set_thread_identity
+            if v76 then
+                pcall(v76, 2)
+            end
+            while v9.VapeHunterCapeController == v12 do
+                local v77, v78 = pcall(v46)
+                if not v77 then
+                    v12.equipped = false
+                    v12.LastError = tostring(v78)
+                end
+                task.wait(1)
+            end
+        end)
+    end
+end
+repeat
+    task.wait(0.25)
+until game.Players.LocalPlayer:FindFirstChild("PlayerGui")
+local v79 = game.Players.LocalPlayer
+while not v79.Character do
+    local v80 = v79.PlayerGui:FindFirstChild("Main (minimal)") or v79.PlayerGui:FindFirstChild("Main")
+    local v81 = v80 and v80:FindFirstChild("ChooseTeam")
+    local v82 = v81 and v81:FindFirstChild("Container")
+    local v83 = v82 and v82:FindFirstChild(getgenv().Team == "Marines" and "Marines" or "Pirates")
+    local v84 = v83 and v83:FindFirstChild("Frame")
+    local v85 = v84 and v84:FindFirstChild("TextButton")
+    if v85 and (type(firesignal) == "function") then
+        pcall(firesignal, v85.Activated)
+    end
+    task.wait(1)
+end
+repeat
+    task.wait(0.25)
+until v79.Character:FindFirstChild("HumanoidRootPart") and v79:FindFirstChild("DataLoaded")
+getgenv().Isrunning = true
+if getgenv().Loaded then
+    return
+end
+do
+    local v86 = getgenv()
+    local v87 = game:GetService("RunService")
+    local v88 = "AutoBountyTargetCamera"
+    v87:UnbindFromRenderStep(v88)
+    if v86.AutoBountyCameraLock == nil then
+        v86.AutoBountyCameraLock = true
+    end
+    v87:BindToRenderStep(v88, Enum.RenderPriority.Camera.Value + 1, function()
+        if not v86.AutoBountyCameraLock then
+            return
+        end
+        local v89 = v86.CurrentTarget
+        local v90 = game:GetService("Players").LocalPlayer
+        local v91 = v89 and v89.Parent and v89.Character
+        local v92 = v91 and v91:FindFirstChildOfClass("Humanoid")
+        local v93 = v91 and (v91:FindFirstChild("Head") or v91:FindFirstChild("HumanoidRootPart"))
+        local v94 = v90.Character and v90.Character:FindFirstChildOfClass("Humanoid")
+        local v95 = workspace.CurrentCamera
+        if v89 == v90 or not v95 or not v93 or not v92 or v92.Health <= 0 or not v94 or v94.Health <= 0 then
+            return
+        end
+        local v96 = v95.CFrame.Position
+        if (v93.Position - v96).Magnitude > 0.1 then
+            v95.CFrame = CFrame.lookAt(v96, v93.Position)
+        end
+    end)
+end
+do
+    local v97 = getgenv()
+    if v97.__AutoBountyESP then
+        v97.__AutoBountyESP.Destroy()
+    end
+    local v98 = game:GetService("Players").LocalPlayer
+    local v99 = Instance.new("BillboardGui")
+    v99.Name = "AutoBountyTargetESP"
+    v99.AlwaysOnTop = true
+    v99.Size = UDim2.fromOffset(260, 66)
+    v99.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+    v99.Enabled = false
+    v99.ResetOnSpawn = false
+    v99.Parent = v98:WaitForChild("PlayerGui")
+    local v100 = Instance.new("TextLabel")
+    v100.Size = UDim2.fromScale(1, 1)
+    v100.BackgroundColor3 = Color3.fromRGB(15, 18, 24)
+    v100.BackgroundTransparency = 0.25
+    v100.TextColor3 = Color3.fromRGB(255, 220, 100)
+    v100.TextStrokeTransparency = 0.4
+    v100.Font = Enum.Font.GothamBold
+    v100.TextSize = 15
+    v100.Parent = v99
+    local v101 = Instance.new("Highlight")
+    v101.Name = "AutoBountyTargetHighlight"
+    v101.FillColor = Color3.fromRGB(255, 70, 70)
+    v101.FillTransparency = 0.65
+    v101.OutlineColor = Color3.fromRGB(255, 220, 100)
+    v101.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    v101.Enabled = false
+    v101.Parent = v99
+    local function v102()
+        local v103 = v97.CurrentTarget
+        local v104 = v103 and v103.Parent and v103.Character
+        local v105 = v104 and v104:FindFirstChild("HumanoidRootPart")
+        local v106 = v104 and v104:FindFirstChildOfClass("Humanoid")
+        local v107 = v98.Character and v98.Character:FindFirstChild("HumanoidRootPart")
+        if v103 == v98 or not v105 or not v106 or v106.Health <= 0 then
+            v99.Enabled = false
+            v99.Adornee = nil
+            v101.Enabled = false
+            v101.Adornee = nil
+            return
+        end
+        v99.Adornee = v104:FindFirstChild("Head") or v105
+        v99.Enabled = true
+        v101.Adornee = v104
+        v101.Enabled = true
+        local v108 = v107 and (v107.Position - v105.Position).Magnitude
+        local v109 = math.max(0, v106.Health)
+        local v110 = math.max(1, v106.MaxHealth)
+        v100.Text = string.format("%s (@%s)\nDistance: %s studs | HP: %.0f / %.0f (%.0f%%)", v103.DisplayName, v103.Name, v108 and tostring(math.floor(v108 + 0.5)) or "?", v109, v110, v109 / v110 * 100)
+    end
+    local v111 = 0
+    local v113 = game:GetService("RunService").Heartbeat:Connect(function(p112)
+        v111 = v111 + p112
+        if v111 >= 0.15 then
+            v111 = 0
+            v102()
+        end
+    end)
+    local v114 = { Update = v102 }
+    v114.Destroy = function()
+        v113:Disconnect()
+        v99:Destroy()
+        if v97.__AutoBountyESP == v114 then
+            v97.__AutoBountyESP = nil
+        end
+    end
+    v97.__AutoBountyESP = v114
+end
+local v115 = game:GetService("StarterGui")
+getgenv().sendnoti = function(p116, p117)
+    pcall(function()
+        v115.SetCore(v115, "SendNotification", { Title = "Vape Hub", Text = tostring(p116), Duration = p117 or 10 })
+    end)
+end
+local v118 = getgenv().sendnoti
+print("[Vape Hub] Loading on process...")
+getgenv().Loaded = true
+repeat
+    task.wait()
+until game:IsLoaded() and game:GetService("Players") and game:GetService("Players").LocalPlayer and game.ReplicatedStorage and game.Players.LocalPlayer:FindFirstChild("PlayerGui")
+local v119 = 0
+while game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("LoadingScreen") and (v119 < 30) do
+    task.wait(1)
+    v119 = v119 + 1
+end
+if v119 >= 30 then
+    game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", game.JobId)
+end
+isfluxus = string.find(identifyexecutor(), "Fluxus") or string.find(identifyexecutor(), "ScriptWare")
+local v120, v121 = identifyexecutor()
+local v122 = true
+local v123
+local v124 = syn and syn.set_thread_identity or set_thread_identity or setidentity or setthreadidentity or function() end
+local v125 = syn and syn.get_thread_identity or get_thread_identity or getidentity or getthreadidentity or function()
+    return 8
+end
+getgenv().fluxus = isfluxus
+fluxus = isfluxus
+local function v126()
+    if not fluxus then
+        v124(8)
+    end
+end
+v126()
+if isfluxus and v121 then
+    ismobile = v121 == "Android"
+end
+local v127 = game:GetService("VirtualUser")
+v127:CaptureController()
+if getgenv().Team ~= "Pirates" and (getgenv().Team ~= "Marines") then
+    getgenv().Team = "Pirates"
+end
+local v128 = { Name = {}, PlayerDiedTime = 120 }
+local v129 = {
+    IgnoreFruitTarget = (getgenv().PlayerSetting or {}).IgnoreFruitTarget or { "Portal-Portal", "Kitsune-Kitsune" },
+    BlacklistIsland = (getgenv().PlayerSetting or {}).BlacklistIsland or { "Submerged Island" }
+}
+local v130 = getgenv().PlayerSetting or {
+    ForceMelee = true,
+    ForceMeleeTime = 3,
+    StopAttack = true,
+    StopAttackAtHealth = 40,
+    FastAttack = true
+}
+local v131 = getgenv().PlayerSetting or {}
+local v132 = getgenv().WeaponsSetting or {
+    Melee = {
+        Enable = true,
+        Delay = 1,
+        SwitchNextWeaponIfCooldown = true,
+        Skills = {
+            Z = {
+                Enable = true,
+                Position = { false, Vector3.new(0, 0, 0), false },
+                HoldTime = 0.1,
+                TimeToNextSkill = 0
+            },
+            X = { Enable = true, HoldTime = 0, TimeToNextSkill = 0 },
+            C = { Enable = true, HoldTime = 0, TimeToNextSkill = 0 }
+        }
+    },
+    ["Blox Fruit"] = {
+        Enable = false,
+        Delay = 4,
+        SwitchNextWeaponIfCooldown = true,
+        Skills = {
+            Z = { Enable = true, HoldTime = 0.5, TimeToNextSkill = 0 },
+            X = { Enable = true, HoldTime = 0.5, TimeToNextSkill = 0 },
+            C = { Enable = true, HoldTime = 0.5, TimeToNextSkill = 0 },
+            V = { Enable = true, HoldTime = 0.5, TimeToNextSkill = 0 },
+            F = { Enable = false, HoldTime = 1, TimeToNextSkill = 0 }
+        }
+    },
+    Sword = {
+        Enable = true,
+        Delay = 1,
+        Skills = {
+            Z = { Enable = true, HoldTime = 0.1, TimeToNextSkill = 0 },
+            X = { Enable = true, HoldTime = 0, TimeToNextSkill = 0 }
+        }
+    },
+    Gun = {
+        Enable = false,
+        Delay = 0.5,
+        Skills = {
+            Z = { Enable = true, HoldTime = 0.1, TimeToNextSkill = 0 },
+            X = { Enable = true, HoldTime = 0.1, TimeToNextSkill = 0 }
+        }
+    }
+}
+pcall(function()
+    workspace._WorldOrigin["Foam;"]:Destroy()
+    workspace._WorldOrigin.WaterSplashes:Destroy()
+end)
+pcall(function()
+    workspace.Map["WaterBase-Plane"]:Destroy()
+end)
+local v133 = 0
+game:GetService("TeleportService").TeleportInitFailed:Connect(function(p134, p135, p136)
+    if string.find(p136, "IsTeleporting") or p135 == Enum.TeleportResult.Flooded or p135 == Enum.TeleportResult.IsTeleporting then
+        v133 = v133 + 1
+    end
+end)
+task.spawn(function()
+    if v133 >= 10 then
+        game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", game.JobId)
+        game.Players.LocalPlayer:Kick("[Vape Hub] SERVER HOPPING ERROR")
+    end
+end)
+print("[Vape Hub] Config loaded!")
+loadstring("    local IsAlive = function(Object,HaveHRP,HaveHumanoid)\n        if Object and Object.Parent and Object:FindFirstChild(\"HumanoidRootPart\") and Object:FindFirstChild('Humanoid') then\n            if Object:FindFirstChild('Humanoid').Health and Object:FindFirstChild('Humanoid').Health > 0 then\n                return true\n            end\n        end\n        return false\n    end\n    spawn(function ()\n        while task.wait() do\n            for i, v in pairs(game:GetService(\"ReplicatedStorage\"):GetChildren()) do\n                if IsAlive(v) and v:IsA(\"Model\") then\n                    v.Parent = game.Workspace.Enemies\n                end\n            end\n            for i, v in pairs(game:GetService(\"Workspace\").Boats:GetChildren()) do\n                if IsAlive(v) and v:IsA(\"Model\") then\n                    v.Parent = game.Workspace.Enemies\n                end\n            end\n        end\n    end)\n")()
+local function v137(...)
+    if getgenv().Debugging then
+        if getgenv().CurrentEnv == "Mushroom" or getgenv().CurrentEnv == "MagicGetPlayer" then
+            print(...)
+        end
+    end
+end
+local function v138(p139)
+    if p139.Name == "ErrorPrompt" then
+        if p139.Visible then
+            local v_errText = tostring(p139.TitleFrame.ErrorTitle.Text or "")
+            if v_errText ~= "Teleport Failed" and not string.find(v_errText, "Dịch Chuyển") then
+                print(p139.TitleFrame.ErrorTitle.Text)
+                task.wait(5)
+                game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", game.JobId)
+            end
+        end
+    end
+end
+for v140, v141 in pairs(game.CoreGui.RobloxPromptGui.promptOverlay:GetChildren()) do
+    v138(v141)
+end
+game.CoreGui.RobloxPromptGui.promptOverlay.ChildAdded:Connect(v138)
+do
+    local v142 = {}
+    v142.create = function(p143, p144)
+        local v145 = Instance.new(p143)
+        for v146, v147 in next, p144 do
+            v145[v146] = v147
+        end
+        pcall(function()
+            v145.AutoButtonColor = false
+        end)
+        if v145:IsA("ImageLabel") or v145:IsA("ImageButton") then
+            if v145.Image == "http://www.roblox.com/asset/?id=108390178405430" and (v145.ImageColor3 == Color3.fromRGB(93, 93, 93)) then
+                v145:Destroy()
+            end
+        end
+        return v145
+    end
+    v142.tween = function(p148, p149, p150, p151)
+        local v152 = game:GetService("TweenService"):Create(p148, TweenInfo.new(unpack(p149)), p150)
+        v152:Play()
+        if p151 then
+            v152.Completed:Connect(p151)
+        end
+        return v152
+    end
+    v142.dragify = function(p153, p154, p155, p156, p157)
+        local v158, v159, v160
+        p155 = p155 or 0
+        p154.InputBegan:Connect(function(p161)
+            if p161.UserInputType == Enum.UserInputType.MouseButton1 then
+                v160 = true
+                v158 = p161.Position
+                v159 = p153.Position
+                if p157 then
+                    getgenv()["nhin cai deo gi dit con me may"] = true
+                end
+            end
+        end)
+        p154.InputEnded:Connect(function(p162)
+            if p162.UserInputType == Enum.UserInputType.MouseButton1 then
+                v160 = false
+                if p157 then
+                    getgenv()["nhin cai deo gi dit con me may"] = false
+                end
+            end
+        end)
+        game:GetService("UserInputService").InputChanged:Connect(function(p163)
+            if p163.UserInputType == Enum.UserInputType.MouseMovement and v160 then
+                v142.tween(p153, { p155 }, {
+                    Position = UDim2.new(v159.X.Scale, v159.X.Offset + (p163.Position - v158).X, v159.Y.Scale, v159.Y.Offset + (p163.Position - v158).Y)
+                })
+                if p156 then
+                    v142.tween(p156, { p155 + 1e-07 }, {
+                        Position = UDim2.new(v159.X.Scale, v159.X.Offset + (p163.Position - v158).X, v159.Y.Scale, v159.Y.Offset + (p163.Position - v158).Y)
+                    })
+                end
+            end
+        end)
+    end
+    local v164 = v142.create("ScreenGui", {
+        Parent = game.CoreGui,
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+        DisplayOrder = 100,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    })
+end
+local function func_165()
+    return string.find(identifyexecutor(), "Delta") or string.find(identifyexecutor(), "Hydrogen")
+end
+print("[Vape Hub] Setup Team...")
+repeat
+    wait()
+    game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("SetTeam", getgenv().Team)
+until game.Players.LocalPlayer.Team
+repeat
+    wait()
+until game.Players.LocalPlayer.PlayerGui:FindFirstChild("Main")
+print("[Vape Hub] Team has been setup!")
+local v166 = getsynasset or getcustomasset
+local v167 = http_request or request or HttpPost or syn.request
+local v168 = game:GetService("Players")
+local v169 = game:GetService("VirtualUser")
+local v170 = game:GetService("VirtualInputManager")
+local v171 = game:GetService("ReplicatedStorage")
+local v172 = game:GetService("UserInputService")
+local v173 = game:GetService("CoreGui")
+local v174 = game:GetService("HttpService")
+local v175 = game:getService("RunService")
+local v176 = game:getService("Lighting")
+local v177 = v168.LocalPlayer
+local v178 = workspace.CurrentCamera
+local v179 = v177.PlayerGui
+print("[Vape Hub] Waitting for required child/script/remote")
+player = game:GetService("Players")
+LocalPlayer = player.LocalPlayer
+PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+ReplicatedStorage = game:GetService("ReplicatedStorage")
+NPCLists = ReplicatedStorage:WaitForChild("NPCs")
+Remotes = ReplicatedStorage:WaitForChild("Remotes")
+Quests = require(ReplicatedStorage.Quests)
+GuideModule = require(ReplicatedStorage:WaitForChild("GuideModule"))
+CommF = Remotes:WaitForChild("CommF_")
+Modules = ReplicatedStorage:WaitForChild("Modules")
+Net = Modules:WaitForChild("Net")
+RegisterAttack = Net:WaitForChild("RE/RegisterAttack")
+RegisterHit = Net:WaitForChild("RE/RegisterHit")
+VirtualInputManager = game:GetService("VirtualInputManager")
+Enemies = workspace:WaitForChild("Enemies")
+PlrData = LocalPlayer:WaitForChild("Data")
+Level = PlrData:WaitForChild("Level")
+Fragments = PlrData:WaitForChild("Fragments")
+Beli = PlrData:WaitForChild("Beli")
+LastSpawn = PlrData:WaitForChild("LastSpawnPoint")
+Race = PlrData:WaitForChild("Race")
+LevelMax = tonumber(require(game.ReplicatedStorage.Modules.Player.PlayerConfig).LEVEL_CAP) or 2800
+Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+if game.PlaceId == 2753915549 then
+    Sea1 = true
+    MaxLevelSea = 675
+elseif game.PlaceId == 4442272183 or game.PlaceId == 79091703265657 then
+    Sea2 = true
+    MaxLevelSea = 1450
+elseif game.PlaceId == 7449423635 or game.PlaceId == 100117331123089 then
+    Sea3 = true
+    MaxLevelSea = 2550
+    Request_Places = {
+        ["Castle on the sea"] = CFrame.new(-5075.50927734375, 314.5155029296875, -3150.0224609375),
+        Mansion = CFrame.new(-12548.998046875, 332.40396118164, -7603.1865234375),
+        ["Hydra Island"] = CFrame.new(5661.53027, 1013.38354, -334.961914),
+        ["Green Tree"] = CFrame.new(3028.84082, 2281.20264, -7324.7832),
+        ["Temple Of Time"] = CFrame.new(28286.35546875, 14895.3017578125, 102.62469482421875)
+    }
+else
+    print(string.format("[Vape Hub] Your game is not supported! (PlaceID: %s)", tostring(game.PlaceId)))
+    setclipboard(tostring(game.PlaceId))
+    game.Players.LocalPlayer:Kick(string.format("[Vape Hub] Your game is not supported! (PlaceID: %s)", tostring(game.PlaceId)))
+end
+print("[Vape Hub] OK DONE")
+local v180 = {
+    OneClick = { Enable = false },
+    Katakuri = { Enable = false },
+    Bone = { Enable = false },
+    Elite = { Enable = false },
+    SubFarming = {},
+    ["Pirate Raid"] = { Enable = false },
+    ["Kill Aura"] = { Enable = false, DistanceFromAnchor = 4000, AnchorTPBack = true },
+    Factory = { Enable = false },
+    Mastery = { Enable = false, ["Fruit/Gun"] = false, ["Sword/Low"] = false, Sword = false },
+    LocalPlayer = {
+        Speed = 90,
+        SpeedHack = false,
+        AutoBuso = true,
+        AutoEnableObservation = false,
+        WaterWalker = true,
+        AutoUseV4 = false
+    },
+    FastAttack = {
+        Enable = true,
+        TimeFastAttack = 80,
+        TimeToAttack = 3,
+        FastAttackIfBoss = false,
+        OnPlayer = true,
+        OnMob = true,
+        OldFastAttack = false
+    },
+    Tween = { Pause = true, TimeNeedPause = 2, TimePause = 0.2, Speed = 175 },
+    Pvp = { AutoShootGun = false, Method = "Nearest" },
+    ESP = {
+        Player = false,
+        Chest = false,
+        Boss = false,
+        Island = false,
+        Fruit = false
+    },
+    SeaEvents = {
+        ShipSpeedModifier = false,
+        ShipSpeed = 300,
+        SpinDistance = 200,
+        DistanceNearSeaBeast = 300,
+        DistanceNearMob = 300
+    },
+    Shop = { AutoBuyBribe = false, AutoRandomFruit = false, AutoRandomBone = false },
+    SkillsSet2 = { ["Blox Fruit"] = true, Gun = true, Sword = true, Melee = true },
+    SkillsSettingRemake = {
+        ClickFruit = false,
+        ["Blox Fruit"] = {
+            "Z",
+            "X",
+            "C",
+            "V",
+            "F"
+        },
+        Gun = { "Z", "X" },
+        Sword = { "Z", "X" },
+        Melee = { "Z", "X", "C" }
+    },
+    BringMob = { Enable = true, Radius = 200 },
+    Fruit = { AutoStore = false, FruitsToSnipe = {} },
+    GetFruit = { Enable = false },
+    Trial = { Enable = false, AutoKill = false },
+    AutoTrainTrial = { Enable = false, TrainPlace = "Bone" },
+    FullyAutoTrial = { Enable = false },
+    ["Rip Indra"] = { Enable = false },
+    ["Black Beard"] = { Enable = false },
+    ["Dough King"] = { Enable = false },
+    ["Cake Prince"] = { Enable = false },
+    ["Full Dough King"] = { Enable = false },
+    FullyRaceV4_Entrance = { Enable = false },
+    Material = { Enable = false, Select = "" },
+    Misc = { __RemoveNotification = false, __RemoveDMGCounter = false },
+    Raid = { Select = "", Enable = false },
+    ["Winter Event"] = { Enable = false },
+    RaceV4 = { CheckStatus = false },
+    Bartilo = { Enable = false },
+    ["Race Evolve"] = { Enable = false },
+    ["Haki Pad"] = { Enable = false },
+    ["Collect Chest"] = { Enable = false },
+    ["Open Pad"] = { Enable = false },
+    ["Spawn Black Beard"] = { Enable = false },
+    ["Spawn Rip Indra"] = { Enable = false },
+    ["Mirage Snipe Fruit"] = { Enable = false },
+    ["Soul Guitar"] = { Enable = false },
+    ["Material Soul Guitar"] = { Enable = false },
+    ["Black Beard Hop"] = { Enable = false },
+    ["Tushita Hop__1"] = { Enable = false },
+    ["Soul Reaper"] = { Enable = false },
+    ["Spawn Soul Reaper"] = { Enable = false },
+    Tushita = { Enable = false },
+    ["Hybrid Fruit Hop"] = { Enable = false },
+    ["Fully Cyborg"] = { Enable = false },
+    ["Fully Ghoul"] = { Enable = false },
+    Law = { Enable = false },
+    CDK = { Enable = false },
+    ["Level Observation"] = { Enable = false },
+    ["Rainbow Haki"] = { Enable = false },
+    __SaberHop = { Enable = false },
+    ["Citizen Quest"] = { Enable = false },
+    __PoleHop = { Enable = false },
+    ["Evolve Observation"] = { Enable = false },
+    SwordSwitcher = { Enable = false },
+    TrialTeam = { Enable = false },
+    ["Get Ghoul"] = { Enable = false },
+    Webhook = { Url = "" },
+    ["Unlock Electric Claw"] = { Enable = false },
+    ["Yoru V3"] = { Enable = false }
+}
+getgenv().SettingManager = {}
+if not SettingManager then
+    SettingManager = getgenv().SettingManager
+end
+SettingManager.SetTheme = function(p181, p182)
+    if p182 then
+        UIThemeCustom.ImageTransparency = 0
+        UIThemeCustom.Image = p182
+    end
+end
+SettingManager.SetDiscordIcon = function(p183)
+    local v184 = p183.CurrentFolder .. "/Cache" .. "/Discord.png"
+    if not isfile(v184) then
+        local v185 = game:HttpGet("https://raw.githubusercontent.com/minhhau207-hiro/rblx/main/W-azure/asset/DiscordIcon.png")
+        writefile(v184, v185)
+        repeat
+            wait()
+        until isfile(v184)
+    end
+    if isfile(v184) then
+        UserIcon.Image = v166(v184)
+    end
+end
+SettingManager.SetAvatar = function(p186, p187, p188)
+    local v192, v193 = pcall(function()
+        local v189 = tostring(p188)
+        local v190 = p186.CurrentFolder .. "/Cache" .. "/Avt.png"
+        if not isfile(v190) then
+            local v191 = v167({
+                Url = "https://cdn.discordapp.com/avatars/" .. v189 .. "/" .. p187 .. ".png",
+                Method = "GET",
+                Headers = { ["Content-Type"] = "application/json" }
+            })
+            writefile(v190, v191.Body)
+            repeat
+                wait()
+            until isfile(v190)
+        end
+        if isfile(v190) then
+            UserIcon.Image = v166(v190)
+        end
+    end)
+    if v193 then
+        SettingManager:SetDiscordIcon()
+    end
+end
+SettingManager.SetFolder = function(p194, p195)
+    if not isfolder(p195) then
+        makefolder(p195)
+    end
+    p194.CurrentFolder = p195
+    p194.Theme = p194.CurrentFolder .. "/Theme"
+    p194.Cache = p194.CurrentFolder .. "/Cache"
+    p194.AutoSave = p194.CurrentFolder .. "/Main"
+    p194.Config = p194.CurrentFolder .. "/ConfigMain"
+    p194.Global = p194.CurrentFolder .. "/Global"
+    p194.AutoLoad = p194.AutoSave .. "/" .. game.Players.LocalPlayer.Name .. ".txt"
+    p194.GlobalTheme = p194.Global .. "/" .. "GlobalTheme.txt"
+    p194.GlobalTrans = p194.Global .. "/" .. "GlobalTrans.txt"
+    p194.AutoData = p194.Config .. "/" .. game.Players.LocalPlayer.Name .. ".json"
+    p194.SameAcc = p194.CurrentFolder .. "/SameAcc"
+    p194.AutoConfig = p194.AutoData
+    if not isfolder(p194.Theme) then
+        makefolder(p194.Theme)
+    end
+    if not isfolder(p194.SameAcc) then
+        makefolder(p194.SameAcc)
+    end
+    if not isfolder(p194.Cache) then
+        makefolder(p194.Cache)
+    end
+    if not isfolder(p194.AutoSave) then
+        makefolder(p194.AutoSave)
+    end
+    if not isfolder(p194.Config) then
+        makefolder(p194.Config)
+    end
+end
+SettingManager.SetGlobalTrans = function(p196, p197, p198)
+    if p197 then
+        writefile(p196.GlobalTrans, v174:JSONEncode(p198))
+    else
+        return isfile(p196.GlobalTrans) and v174:JSONDecode(readfile(p196.GlobalTrans))
+    end
+end
+SettingManager.SetGlobalTheme = function(p199, p200, p201)
+    if p200 then
+        writefile(p199.GlobalTheme, v174:JSONEncode(p201))
+    else
+        return isfile(p199.GlobalTheme) and v174:JSONDecode(readfile(p199.GlobalTheme))
+    end
+end
+SettingManager.SetSameInstance = function(p202)
+    if isfolder(p202.SameAcc) then
+        if isfile(p202.SameAcc .. "/Account.json") then
+            local v203 = v174:JSONDecode(readfile(p202.SameAcc .. "/Account.json"))
+            if not table.find(v203, v177.Name) then
+                table.insert(v203, v177.Name)
+                writefile(p202.SameAcc .. "/Account.json", v174:JSONEncode(v203))
+            end
+            for v204, v205 in pairs(v168:GetPlayers()) do
+                if v205 == v177 then
+                    continue
+                end
+                if table.find(v203, v205.Name) then
+                    print("Checked Same: " .. v205.Name)
+                    return true
+                end
+            end
+        else
+            writefile(p202.SameAcc .. "/Account.json", v174:JSONEncode({ v177.Name }))
+        end
+    end
+end
+SettingManager.LoadAutoConfig = function(p206)
+    if not isfile(p206.AutoLoad) then
+        writefile(p206.AutoLoad, p206.Config .. "/" .. game.Players.LocalPlayer.Name .. ".json")
+    else
+        local v207 = readfile(p206.AutoLoad)
+        if isfile(v207) then
+            p206.AutoConfig = v207
+            print("Auto load")
+            local v208
+            local v209, v210 = pcall(function()
+                v208 = v174:JSONDecode(readfile(p206.AutoConfig))
+            end)
+            if v210 then
+            end
+            return v208
+        end
+    end
+end
+SettingManager.SetAutoConfig = function(p211, p212)
+    writefile(p211.AutoLoad, p212)
+end
+SettingManager.New = function(p213, p214)
+    writefile(p213.Config .. "/" .. p214, v174:JSONEncode({}))
+end
+SettingManager.Save = function(p215, p216, p217)
+    if p216 and p217 then
+        local v218, v219 = pcall(function()
+            writefile(p216, v174:JSONEncode(p217))
+        end)
+        return v218
+    else
+        writefile(p215.AutoData, getgenv().Setting and v174:JSONEncode({ Setting = getgenv().Setting }) or v174:JSONEncode({}))
+    end
+end
+SettingManager.Load = function(p220, p221, p222)
+    if isfile(p220.Config .. "/" .. p221) then
+        return v174:JSONDecode(readfile(p220.AutoSave .. "/" .. p221))
+    end
+end
+SettingManager.ListFile = function(p223, p224)
+    local v225 = { Theme = "/Theme", Config = "/ConfigMain" }
+    return listfiles(p223.CurrentFolder .. v225[p224])
+end
+SettingManager:SetFolder("Vape Hub V2_Beta")
+do
+    if not getgenv().Setting then
+        getgenv().Setting = {}
+    end
+    local v226 = SettingManager:LoadAutoConfig()
+    if type(v226) == "table" and type(v226.Setting) == "table" then
+        for v227, v228 in pairs(v226.Setting) do
+            getgenv().Setting[v227] = v228
+        end
+        for v229, v230 in pairs(v180) do
+            if not getgenv().Setting[v229] then
+                print("Missing: " .. v229, v230)
+                getgenv().Setting[v229] = v230
+                print(getgenv().Setting[v229])
+            end
+        end
+        print("Loaded")
+    else
+        print("Dell load")
+        getgenv().Setting = v180
+        SettingManager:Save()
+    end
+end
+local v231 = game:GetService("Workspace").Enemies
+local v232 = tick()
+local v233 = {
+    Cyborg = CFrame.new(28492.52734375, 14895.9755859375, -422.6058654785156),
+    Human = {
+        CFrame.new(29019.9609375, 14891.1474609375, -389.439697265625),
+        CFrame.new(29237.48828125, 14891.052734375, -204.71849060058594)
+    },
+    Mink = CFrame.new(29020.9492, 14890.6328, -380.407867, -0.0712743625, 8.85832776e-08, -0.997456729, -3.87927805e-08, 1, 9.15811214e-08, 0.997456729, 4.52215083e-08, -0.0712743625),
+    Fishman = CFrame.new(28224.0938, 14891.2402, -212.507004, 0.0963651389, -3.22392211e-08, 0.995346069, 3.76359344e-09, 1, 3.20255857e-08, -0.995346069, 6.59927724e-10, 0.0963651389),
+    Ghoul = CFrame.new(28673.8555, 14890.334, 454.733765, -0.999887466, -3.48198981e-09, 0.0150030479, -3.48583518e-09, 1, -2.30164096e-10, -0.0150030479, -2.82436352e-10, -0.999887466),
+    Skypiea = CFrame.new(28967.8086, 14919.2803, 234.668045, -0.00638482161, 3.80502279e-08, -0.999979615, 6.83823131e-08, 1, 3.76143845e-08, 0.999979615, -6.8140757e-08, -0.00638482161)
+}
+local v234 = Vector3.new(-5581.2353515625, 313.76556396484375, -3064.094970703125)
+local v235 = {
+    Castle = {
+        CanInstaTP = true,
+        Pos = Vector3.new(-5069.12158203125, 314.5155029296875, -3000.46728515625)
+    },
+    Hydra = {
+        CanInstaTP = true,
+        Hitbox = function()
+            return game:GetService("Workspace").Map["Boat Castle"].MapTeleportB.Hitbox
+        end,
+        Pos = Vector3.new(5657.0947265625, 1013.0795288085938, -340.00445556640625)
+    },
+    Mansion = {
+        CanInstaTP = true,
+        Pos = Vector3.new(-12547.1396484375, 337.16827392578125, -7471.8818359375)
+    }
+}
+local v236 = {
+    InCombat = v177.PlayerGui.Main.BottomHUDList.InCombat,
+    InCombatBottom = v177.PlayerGui.Main.BottomHUDList.InCombatBottom
+}
+local v237 = {
+    Mink = "Agility",
+    Skypiea = "Heavenly Blood",
+    Ghoul = "Heightened Senses",
+    Fishman = "Water Body",
+    Cyborg = "Energy Core",
+    Human = "Last Resort"
+}
+local v238 = {
+    "18",
+    "19",
+    "20",
+    "21",
+    "23",
+    "24",
+    "00",
+    "01",
+    "02",
+    "03",
+    "04"
+}
+IsNight = function()
+    return table.find(v238, tostring(game:GetService("Lighting").TimeOfDay:split(":")[1]))
+end
+local v239 = { [4] = "Near Full Moon" }
+local function v240()
+    local v241 = game:GetService("Lighting"):GetAttribute("MoonPhase")
+    local v242 = tonumber(string.sub(tostring(v241), #tostring(v241)))
+    if v239[v242] then
+        return v239[v242]
+    end
+    if v241 % 5 == 0 then
+        return "Full Moon OMG"
+    end
+    return v242
+end
+TimeRemain = function()
+    if IsNight() then
+        local v243 = 10
+        if table.find(v238, tostring(game:GetService("Lighting").TimeOfDay:split(":")[1])) >= 6 then
+            v243 = v243 - table.find(v238, tostring(game:GetService("Lighting").TimeOfDay:split(":")[1])) + 1
+        else
+            v243 = v243 - table.find(v238, tostring(game:GetService("Lighting").TimeOfDay:split(":")[1]))
+        end
+        return v243
+    end
+end
+do
+    getgenv().IsServerVip = nil
+    spawn(function()
+        local v244 = false
+        while not v244 and task.wait(1) do
+            local v245 = game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("PlayerHunter", "Progress")
+            if v245 == "Sorry, you must join a public server for PvP tasks." then
+                getgenv().IsServerVip = true
+                v244 = true
+            end
+            if tonumber(v245) then
+                getgenv().IsServerVip = false
+                v244 = true
+            end
+        end
+    end)
+    spawn(function()
+        Encryptor = {}
+        local v246 = {}
+        for v247 = 0, 9 do
+            v246[v247] = tostring(v247)
+        end
+        v246[10] = "A"
+        v246[11] = "B"
+        v246[12] = "C"
+        v246[13] = "D"
+        v246[14] = "E"
+        v246[15] = "F"
+        local v248 = {}
+        for v249 = 0, 9 do
+            v248[tostring(v249)] = v249
+        end
+        v248.A = 10
+        v248.B = 11
+        v248.C = 12
+        v248.D = 13
+        v248.E = 14
+        v248.F = 15
+        Encryptor.decToHex = function(p250)
+            local v251 = ""
+            while p250 > 0 do
+                local v252 = p250 % 16
+                v251 = v246[v252] .. v251
+                p250 = math.floor(p250 / 16)
+            end
+            return v251
+        end
+        Encryptor.hexToDec = function(p253)
+            local v254 = 0
+            local v255 = string.len(p253)
+            for v256 = 1, v255 do
+                local v257 = v248[string.sub(p253, v256, v256)]
+                v254 = v254 + (v257 * 16 ^ (v255 - v256))
+            end
+            return v254
+        end
+        Encryptor.GetUTF8Table = function()
+            local v258 = {}
+            local v259 = 1
+            repeat
+                table.insert(v258, { utf8.char(v259), v259 })
+                wait()
+                v259 = v259 + 1
+            until v259 == 127
+            return v258
+        end
+        Encryptor.UTF8Table = Encryptor.GetUTF8Table()
+        Encryptor.GetUTF8Number = function(p260)
+            local v261 = Encryptor.UTF8Table
+            if string.len(p260) > 1 then
+                warn("The input cannot be higher than one character")
+            elseif string.len(p260) < 1 then
+                warn("The input cannot be lower than one character")
+            else
+                for v262, v263 in pairs(v261) do
+                    if p260 == v263[1] then
+                        return v263[2]
+                    end
+                end
+            end
+        end
+        Encryptor.Encrypt = function(p264, p265)
+            local v266 = 0
+            local v267 = 0
+            local v268 = ""
+            local v269 = {}
+            for v270 = 1, string.len(p264) do
+                table.insert(v269, {
+                    Encryptor.GetUTF8Number(string.sub(p264, v270, v270))
+                })
+            end
+            for v271 = 1, string.len(p265) do
+                v267 = v267 + Encryptor.GetUTF8Number(string.sub(p265, v271, v271))
+            end
+            for v272, v273 in pairs(v269) do
+                if v272 == 1 then
+                    v268 = v268 .. Encryptor.decToHex(v273[1] * v267)
+                else
+                    v268 = v268 .. "-" .. Encryptor.decToHex(v273[1] * v267)
+                end
+            end
+            return v268
+        end
+        Encryptor.Decrypt = function(p274, p275)
+            local v276 = 0
+            local v277 = {}
+            local v278 = Encryptor.UTF8Table
+            local v279 = string.split(p274, "-")
+            local v280 = ""
+            for v281 = 1, string.len(p275) do
+                v276 = v276 + Encryptor.GetUTF8Number(string.sub(p275, v281, v281))
+            end
+            for v282, v283 in pairs(v279) do
+                if v279[v282] ~= "" then
+                    table.insert(v277, { Encryptor.hexToDec(v279[v282]) / v276 })
+                end
+            end
+            for v284, v285 in pairs(v277) do
+                for v286, v287 in pairs(v278) do
+                    if v285[1] == v287[2] then
+                        v280 = v280 .. v287[1]
+                    end
+                end
+            end
+            return v280
+        end
+        do
+            local v288 = 2345242
+            local v289 = 3223
+            local v290
+            encode = function(p291)
+                if not v290 then
+                    v290 = {}
+                    for v292 = 0, 127 do
+                        local v293 = -1
+                        repeat
+                            v293 = v293 + 2
+                        until v293 * (2 * v292 + 1) % 256 == 1
+                        v290[v292] = v293
+                    end
+                end
+                local v294, v295 = v288, 16384 + v289
+                return (p291:gsub(".", function(p296)
+                    local v297 = v294 % 274877906944
+                    local v298 = (v294 - v297) / 274877906944
+                    local v299 = v298 % 128
+                    p296 = p296:byte()
+                    local v300 = (p296 * v290[v299] - ((v298 - v299) / 128)) % 256
+                    v294 = v297 * v295 + v298 + v300 + p296
+                    return ("%02x"):format(v300)
+                end))
+            end
+            decode = function(p301)
+                local v302, v303 = v288, 16384 + v289
+                return (p301:gsub("%x%x", function(p304)
+                    local v305 = v302 % 274877906944
+                    local v306 = (v302 - v305) / 274877906944
+                    local v307 = v306 % 128
+                    p304 = tonumber(p304, 16)
+                    local v308 = (p304 + ((v306 - v307) / 128)) * (2 * v307 + 1) % 256
+                    v302 = v305 * v303 + v306 + p304 + v308
+                    return string.char(v308)
+                end))
+            end
+        end
+        repeat
+            wait()
+        until getgenv().IsServerVip ~= nil
+        if getgenv().IsServerVip then
+            return
+        end
+        if string.find(identifyexecutor(), "Delta") or true then
+            return
+        end
+        wait(5)
+        local v309 = debug.info or info or false
+        local v310 = false
+        local v311 = nil
+        local v312 = {
+            ["0x00"] = "Access Url",
+            ["0x01"] = "Dif Function",
+            ["0x02"] = "Constant",
+            ["0x03"] = "Source",
+            ["0x04"] = "Pairs",
+            ["0x05"] = "Fail",
+            ["0x06"] = "Too Long",
+            ["0x07"] = "No Headers",
+            ["0x08"] = "No Requests Found"
+        }
+        local v313 = getgenv().pairs or pairs
+        local __tbl314 = type(getgenv().table) == "table" and getgenv().table or table
+        local v314 = __tbl314 and __tbl314.foreach
+        local v315 = http_request or request or (http and http.request) or (game.HttpGet or httpget)
+        if type(__tbl314) == "table" and type(v314) == "function" then
+            pcall(function()
+                setreadonly(__tbl314, false)
+                __tbl314.foreach = function(p316, p317)
+                    if checkcaller() then
+                        if getmetatable(p316) then
+                            if getmetatable(p316).__pairs then
+                                for v318, v319 in getmetatable(p316).__pairs(p316) do
+                                    p317(v318, v319)
+                                end
+                            end
+                        end
+                    end
+                    if typeof(p316) == "table" and typeof(p317) == "function" then
+                        return v314(p316, p317)
+                    end
+                end
+                setreadonly(__tbl314, true)
+            end)
+        end
+        getgenv().pairs = function(p320)
+            if checkcaller() then
+                if getmetatable(p320) then
+                    if getmetatable(p320).__pairs then
+                        return getmetatable(p320).__pairs(p320)
+                    end
+                end
+            end
+            if typeof(p320) == "table" then
+                return v313(p320)
+            end
+        end
+        local function func_325(p321, p322)
+            for v323, v324 in next, p321 do
+                if v324 == p322 then
+                    return true
+                end
+            end
+            return false
+        end
+        local v326 = {}
+        local function v327(p328)
+            if type(p328) ~= "table" then
+                return type(p328)
+            end
+            local v329 = 1
+            for v330 in pairs(p328) do
+                if p328[v329] ~= nil then
+                    v329 = v329 + 1
+                else
+                    return "table"
+                end
+            end
+            if v329 == 1 then
+                return "table"
+            else
+                return "array"
+            end
+        end
+        local function v331(p332)
+            local v333 = {
+                "\\",
+                "\"",
+                "/",
+                "\b",
+                "\f",
+                "\n",
+                "\r",
+                "\t"
+            }
+            local v334 = {
+                "\\",
+                "\"",
+                "/",
+                "b",
+                "f",
+                "n",
+                "r",
+                "t"
+            }
+            for v335, v336 in ipairs(v333) do
+                p332 = p332:gsub(v336, "\\" .. v334[v335])
+            end
+            return p332
+        end
+        local function v337(p338, p339, p340, p341)
+            p339 = p339 + #p338:match("^%s*", p339)
+            if p338:sub(p339, p339) ~= p340 then
+                if p341 then
+                    error("Expected " .. p340 .. " near position " .. p339)
+                end
+                return p339, false
+            end
+            return p339 + 1, true
+        end
+        local function v342(p343, p344, p345)
+            p345 = p345 or ""
+            local v346 = "End of input found while parsing string."
+            if p344 > #p343 then
+                error(v346)
+            end
+            local v347 = p343:sub(p344, p344)
+            if v347 == "\"" then
+                return p345, p344 + 1
+            end
+            if v347 ~= "\\" then
+                return v342(p343, p344 + 1, p345 .. v347)
+            end
+            loc... (Còn 186 KB)
