@@ -1,0 +1,1470 @@
+if getgenv().__BF_LOADED then
+	return getgenv().__BF_RESULT
+end
+
+Settings = {}
+HttpService = game:GetService("HttpService")
+FolderName = "Banana Cat Hub"
+SaveFileNameGame = "-BloxFruitBNNC.json"
+SaveFileName = game.Players.LocalPlayer.Name .. SaveFileNameGame
+function SaveSettings(b, t, A)
+	if A ~= nil then
+		Settings[b] = Settings[b] or {}
+		Settings[b][t] = A
+	elseif b ~= nil then
+		Settings[b] = t
+	end
+	if not isfolder(FolderName) then
+		makefolder(FolderName)
+	end
+	writefile(FolderName .. "/" .. SaveFileName, HttpService:JSONEncode(Settings))
+end
+if getgenv().Config then
+	Settings = getgenv().Config
+	SaveSettings()
+end
+function ReadSetting()
+	local b, t = pcall(function()
+		if not isfolder(FolderName) then
+			makefolder(FolderName)
+		end
+		return HttpService:JSONDecode(readfile(FolderName .. "/" .. SaveFileName))
+	end)
+	if b then
+		return t
+	else
+		SaveSettings()
+		return ReadSetting()
+	end
+end
+Settings = ReadSetting()
+getgenv().Settings = Settings
+function PrepareMultiSelectList(b, t, A)
+	local a = {}
+	for s in pairs(b) do
+		local b = t and t[s]
+		if b == nil then
+			a[s] = A and true or false
+		else
+			a[s] = b
+		end
+	end
+	return a
+end
+function EnsureAllTrueDefaults(b, t)
+	if type(Settings[b]) ~= "table" then
+		Settings[b] = {}
+	end
+	local A = false
+	for a, a in ipairs(t) do
+		if Settings[b][a] == nil then
+			Settings[b][a] = true
+			A = true
+		end
+	end
+	if A then
+		for t, A in pairs(Settings[b]) do
+			SaveSettings(b, t, A)
+		end
+	end
+end
+repeat
+	wait()
+until game:FindFirstChild("CoreGui")
+repeat
+	wait()
+until not game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("LoadingScreen")
+repeat
+	wait()
+until game:IsLoaded() and (game.Players.LocalPlayer:FindFirstChild("DataLoaded"))
+function FireButton(b)
+	b.Selectable = true
+	game:GetService("GuiService").SelectedObject = b
+	game:GetService("VirtualInputManager"):SendKeyEvent(true, "Return", false, b)
+	game:GetService("VirtualInputManager"):SendKeyEvent(false, "Return", false, b)
+	b.Activated:Connect(function()
+		game:GetService("GuiService").SelectedObject = nil
+	end)
+end
+repeat
+	wait()
+until game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main (minimal)")
+	or (game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main"))
+local b = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main (minimal)")
+	or (game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main"))
+repeat
+	wait()
+until b:FindFirstChild("ChooseTeam")
+repeat
+	task.wait()
+	pcall(function()
+		if Settings["Select Team"] == "Pirate" then
+			FireButton(
+				game:GetService("Players").LocalPlayer.PlayerGui["Main (minimal)"].ChooseTeam.Container.Pirates.Frame.TextButton
+			)
+			wait(1)
+		else
+			FireButton(
+				game:GetService("Players").LocalPlayer.PlayerGui["Main (minimal)"].ChooseTeam.Container.Marines.Frame.TextButton
+			)
+			wait(1)
+		end
+	end)
+until game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main (minimal)")
+		and (game:GetService("Players").LocalPlayer.PlayerGui["Main (minimal)"]:FindFirstChild("ChooseTeam"))
+		and not game:GetService("Players").LocalPlayer.PlayerGui["Main (minimal)"]:WaitForChild("ChooseTeam").Visible
+	or game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Main")
+		and (game:GetService("Players").LocalPlayer.PlayerGui.Main:FindFirstChild("ChooseTeam"))
+		and not game:GetService("Players").LocalPlayer.PlayerGui.Main:WaitForChild("ChooseTeam").Visible
+game:GetService("GuiService").SelectedObject = nil
+repeat
+	wait()
+until game:IsLoaded() and game.Players.LocalPlayer
+repeat
+	wait()
+until game:FindFirstChild("CoreGui")
+getgenv().ExploitReq = syn and syn.request
+	or identifyexecutor() == "Fluxus" and request
+	or http_request
+	or http.request
+	or requests
+if getgenv().LoadScript then
+	return print("Double UI")
+end
+getgenv().CheckPlaceId = game.PlaceId == 100117331123089 and 100117331123089 or 7449423635
+getgenv().CheckPlaceId2 = game.PlaceId == 4442272183 and 4442272183 or 79091703265657
+getgenv().CheckPlaceId3 = game.PlaceId == 2753915549 and 2753915549 or 85211729168715
+getgenv().LoadScript = true
+local t = game.Players.LocalPlayer
+getgenv().getupvalue = debug.getupvalue
+getgenv().getupvalues = debug.getupvalues
+wOrigin = game.workspace._WorldOrigin
+CommF = game.ReplicatedStorage.Remotes.CommF_
+vu = game:GetService("VirtualUser")
+game:GetService("Players").LocalPlayer.Idled:connect(function()
+	vu:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+	wait(1)
+	vu:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+end)
+local A =
+	loadstring(game:HttpGet("https://raw.githubusercontent.com/obiiyeuem/vthangsitink/refs/heads/main/zzzz.lua"))()
+Main = A.CreateMain({ Title = "Blox Fruit", Desc = " - Blox Fruit" })
+PageShop = Main.CreatePage({ Page_Name = "Shop", Page_Title = "Shop" })
+getgenv().Options = A.Options
+SectionShopMisc = PageShop.CreateSection("Misc Shop")
+function Remote(a, s, X)
+	if not a and X then
+		game.ReplicatedStorage.Remotes.CommF_:InvokeServer(s, true)
+	else
+		game.ReplicatedStorage.Remotes.CommF_:InvokeServer(a, s, X)
+	end
+end
+getgenv().tablefruitausea3 = {}
+whitelistedfruit = {}
+TableDevilFruit = {}
+local a, s, X = next, game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("GetFruits", false)
+for g, g in a, s, X do
+	if g.Price >= 1000000 then
+		table.insert(whitelistedfruit, string.split(g.Name, "-")[1] .. " Fruit")
+		getgenv().tablefruitausea3[g.Name] = g.Price
+	end
+	TableDevilFruit[g.Name] = false
+end
+getgenv().tablefruitausea3["Dragon (East)-Dragon (East)"] = 15000000
+getgenv().tablefruitausea3["Dragon (West)-Dragon (West)"] = 15000000
+ItemId = require(game.ReplicatedStorage.Economy.ItemId)
+function CheckFruitReal(g)
+	local G, f, K = next, game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("GetFruits", false)
+	for R, R in G, f, K do
+		if R.Name == g then
+			return R
+		end
+	end
+end
+SkinFruit = {}
+-- spawn(function()
+--     for g, g in next, require(game:GetService("ReplicatedStorage").Modules.SkinUtil.FruitSkins).Grouped do
+--         for G, G in next, g do
+--             getgenv().tablefruitausea3[g.StorageName] = CheckFruitReal(G.Item).Price
+--             table.insert(whitelistedfruit, G.StorageName .. " Fruit")
+--             SkinFruit[G.StorageName .. " Fruit"] = true
+--         end
+--     end
+-- end)
+NameWorldMaterials = {
+	Ectoplasm = { [getgenv().CheckPlaceId2] = "TravelDressrosa" },
+	["Magma Ore"] = { [getgenv().CheckPlaceId2] = "TravelDressrosa" },
+	Leather = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Scrap Metal"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Angel Wings"] = { [getgenv().CheckPlaceId3] = "TravelMain" },
+	["Fish Tail"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Radioactive Material"] = { [getgenv().CheckPlaceId2] = "TravelDressrosa" },
+	["Vampire Fang"] = { [getgenv().CheckPlaceId2] = "TravelDressrosa" },
+	["Mystic Droplet"] = { [getgenv().CheckPlaceId2] = "TravelDressrosa" },
+	["Mini Tusk"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	Gunpowder = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Demonic Wisp"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Dragon Scale"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	["Conjured Cocoa"] = { [getgenv().CheckPlaceId] = "TravelZou" },
+	Bones = { [getgenv().CheckPlaceId] = "TravelZou" },
+}
+NameMaterials = {
+	Ectoplasm = { "Ship Deckhand", "Ship Engineer", "Ship Steward", "Ship Officer", "Cursed Captain" },
+	["Magma Ore"] = { "Lava Pirate", "Magma Ninja" },
+	Leather = { "Jungle Pirate", "Musketeer Pirate" },
+	["Scrap Metal"] = { "Jungle Pirate" },
+	["Angel Wings"] = { "God's Guard", "Shanda", "Royal Squad", "Royal Soldier" },
+	["Fish Tail"] = { "Fishman Raider", "Fishman Captain" },
+	["Radioactive Material"] = { "Factory Staff" },
+	["Vampire Fang"] = { "Vampire" },
+	["Mystic Droplet"] = { "Sea Soldier", "Water Fighter" },
+	["Mini Tusk"] = { "Mythological Pirate" },
+	Gunpowder = { "Pistol Billionaire" },
+	["Demonic Wisp"] = { "Demonic Soul" },
+	["Dragon Scale"] = { "Dragon Crew Archer", "Dragon Crew Warrior" },
+	["Conjured Cocoa"] = { "Cocoa Warrior", "Chocolate Bar Battler" },
+	Bones = { "Reborn Skeleton", "Demonic Soul", "Living Zombie", "Posessed Mummy" },
+}
+TableMaterials = {}
+for g, G in next, NameMaterials, nil do
+	table.insert(TableMaterials, g)
+end
+REDEEM_CODES = {
+	"EASTEREXP",
+	"BANEXPLOIT",
+	"NOMOREHACKS",
+	"WildDares",
+	"BossBuild",
+	"GetPranked",
+	"EARN_FRUITS",
+	"Sub2UncleKizaru",
+	"FIGHT4FRUIT",
+	"kittgaming",
+	"TRIPLEABUSE",
+	"Sub2CaptainMaui",
+	"Sub2Fer999",
+	"Enyu_is_Pro",
+	"Magicbus",
+	"JCWK",
+	"Starcodeheo",
+	"Bluxxy",
+	"SUB2GAMERROBOT_EXP1",
+	"Sub2NoobMaster123",
+	"Sub2Daigrock",
+	"Axiore",
+	"TantaiGaming",
+	"StrawHatMaine",
+	"Sub2OfficialNoobie",
+	"TheGreatAce",
+	"SEATROLLIN",
+	"24NOADMIN",
+	"ADMIN_TROLL",
+	"NEWTROLL",
+	"SECRET_ADMIN",
+	"staffbattle",
+	"NOEXPLOIT",
+	"NOOB2ADMIN",
+	"CODESLIDE",
+	"fruitconcepts",
+}
+SectionShopMisc.CreateButton({ Title = "Redeem Code" }, function()
+	LPH_ATTRIBUTES(VM(NONE))
+	for _, v in REDEEM_CODES do
+		game.ReplicatedStorage.Remotes.Redeem:InvokeServer(v)
+	end
+end)
+
+SectionShopMisc.CreateButton({ Title = "Teleport Old World" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(unpack({ [1] = "TravelMain" }))
+end)
+
+SectionShopMisc.CreateButton({ Title = "Teleport New World" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(unpack({ [1] = "TravelDressrosa" }))
+end)
+
+SectionShopMisc.CreateButton({ Title = "Teleport Thid Sea" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer(unpack({ [1] = "TravelZou" }))
+end)
+
+SectionShopMisc.CreateButton({ Title = "Buy Dual Flintlock" }, function()
+	game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Dual Flintlock")
+end)
+
+SectionShopMisc.CreateButton({ Title = "Reroll Race" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BlackbeardReward", "Reroll", "2")
+end)
+
+SectionShopMisc.CreateButton({ Title = "Reset Stats" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "1")
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "2")
+end)
+
+SectionShopMisc.CreateButton({ Title = "Buy Race Cyborg" }, function()
+	game.ReplicatedStorage.Remotes.CommF_:InvokeServer("CyborgTrainer", "Buy")
+end)
+
+SectionShopMisc.CreateButton({ Title = "Buy Race Ghoul" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("Ectoplasm", "BuyCheck", 4)
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("Ectoplasm", "Change", 4)
+end)
+
+SectionShopFighting = PageShop.CreateSection("Fighting Shop")
+local g = {}
+getgenv().notsave = g
+local G = {
+	BuyBlackLeg = "Dark Step Teacher",
+	BuySuperhuman = "Martial Arts Master",
+	BuySharkmanKarate = "Sharkman Teacher",
+	DragonClaw = "Sabi",
+	BuyDragonTalon = "Uzoth",
+	BuyElectro = "Mad Scientist",
+	BuyFishmanKarate = "Water Kung-fu Teacher",
+	BuyDeathStep = "Phoeyu, the Reformed",
+	BuyGodhuman = "Ancient Monk",
+	BuyElectricClaw = "Previous Hero",
+	BuySanguineArt = "Shafi",
+}
+NPCManager = require(game:GetService("ReplicatedStorage").NPCManager)
+function DetectNpc(f)
+	local K = t.Character and (t.Character:FindFirstChild("HumanoidRootPart"))
+	if not K then
+		return
+	end
+	local R, m, E, l = next, { workspace.NPCs, game:GetService("ReplicatedStorage").NPCs }, 1 / 0
+	for Q, Q in R, m, nil do
+		local R, m, S = next, Q:GetChildren()
+		for Q, L in R, m, S do
+			if
+				L:GetAttribute("NPCLoaded")
+				and (L:GetAttribute("NPCReady"))
+				and L.Name == f
+				and (L:FindFirstChild("HumanoidRootPart"))
+			then
+				Q = (K.Position - L.HumanoidRootPart.Position).Magnitude
+				if Q < E then
+					E, l = Q, L
+				end
+			end
+		end
+	end
+	if not l then
+		return NPCManager.getNPCsByName(f)[1]._modelState._instance
+	end
+	return l, E
+end
+
+SectionShopFighting.CreateToggle({ Title = "Black Leg", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Black Leg"] and (task.wait()) do
+				local K, K = pcall(function()
+					local R = DetectNpc(G.BuyBlackLeg)
+					if t:DistanceFromCharacter(R.HumanoidRootPart.Position) < 8 then
+						game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyBlackLeg")
+					end
+					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+				if K then
+					print(K)
+				end
+			end
+		end)
+	end
+	g["Black Leg"] = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Fishman Karate", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Fishman Karate"] and (task.wait()) do
+				local K, K = pcall(function()
+					local R = DetectNpc(G.BuyFishmanKarate)
+					if t:DistanceFromCharacter(R.HumanoidRootPart.Position) < 8 then
+						game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyFishmanKarate")
+					end
+					getgenv().BackupTween(R.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+				if K then
+					print(K)
+				end
+			end
+		end)
+	end
+	g["Fishman Karate"] = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Electro", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g.Electro and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuyElectro)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyElectro")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g.Electro = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Dragon Breath", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g.DragonClaw and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.DragonClaw)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "1")
+						game.ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "2")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g.DragonClaw = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "SuperHuman", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g.SuperHuman and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuySuperhuman)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuySuperhuman")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g.SuperHuman = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Death Step", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Death Step"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuyDeathStep)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuyDeathStep")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["Death Step"] = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Sharkman Karate", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Sharkman Karate"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuySharkmanKarate)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuySharkmanKarate")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["Sharkman Karate"] = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Electric Claw", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Electric Claw"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuyElectricClaw)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuyElectricClaw")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["Electric Claw"] = f
+end)
+
+SectionShopFighting.CreateToggle({ Title = "Dragon Talon", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Dragon Talon"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuyDragonTalon)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuyDragonTalon")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["Dragon Talon"] = f
+end)
+SectionShopFighting.CreateToggle({ Title = "God Human", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["God Human"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuyGodhuman)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuyGodhuman")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["God Human"] = f
+end)
+SectionShopFighting.CreateToggle({ Title = "Sanguine Art", Desc = nil, Default = false }, function(f)
+	if f then
+		spawn(function()
+			while g["Sanguine Art"] and (task.wait()) do
+				pcall(function()
+					local K = DetectNpc(G.BuySanguineArt)
+					if t:DistanceFromCharacter(K.HumanoidRootPart.Position) < 8 then
+						Remote("BuySanguineArt")
+					end
+					getgenv().BackupTween(K.HumanoidRootPart.CFrame * CFrame.new(0, 4, 4))
+				end)
+			end
+		end)
+	end
+	g["Sanguine Art"] = f
+end)
+SectionShopAbilities = PageShop.CreateSection("Abilities Shop")
+SectionShopAbilities.CreateButton({ Title = "Skyjump [ $10,000 Beli ]" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BuyHaki", "Geppo")
+end)
+SectionShopAbilities.CreateButton({ Title = "Buso Haki [ $25,000 Beli ]" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BuyHaki", "Buso")
+end)
+SectionShopAbilities.CreateButton({ Title = "Observation haki [ $750,000 Beli ]" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("KenTalk", "Buy")
+end)
+SectionShopAbilities.CreateButton({ Title = "Soru [ $100,000 Beli ]" }, function()
+	game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("BuyHaki", "Soru")
+end)
+PageStatusAndServer = Main.CreatePage({ Page_Name = "Status And Server", Page_Title = "Status And Server" })
+SectionStatus = PageStatusAndServer.CreateSection("Status")
+TimerLabel = SectionStatus.CreateLabel({ Title = "Timer" })
+TimerServerLabel = SectionStatus.CreateLabel({ Title = "Timer Server" })
+NextTimerServerLabel = SectionStatus.CreateLabel({ Title = "Next Time Spawn Fist of Darkness or God's Chalice" })
+StatusEliteHunter = SectionStatus.CreateLabel({ Title = "Elite" })
+StatusTyrant = SectionStatus.CreateLabel({ Title = "Eyes Summon Tyrant" })
+StatusKatakuri = SectionStatus.CreateLabel({ Title = "Summon Katakuri" })
+Statusspy = SectionStatus.CreateLabel({ Title = "Status SPY" })
+StatusMirage = SectionStatus.CreateLabel({ Title = "Mirage" })
+StatusPrehistoricIsland = SectionStatus.CreateLabel({ Title = "Prehistoric Island" })
+StatusFrozenDimension = SectionStatus.CreateLabel({ Title = "Frozen Dimension" })
+StatusMoon = SectionStatus.CreateLabel({ Title = "Moon" })
+StatusGear = SectionStatus.CreateLabel({ Title = "Acient One Status" })
+SectionServer = PageStatusAndServer.CreateSection("Server")
+SectionServer.CreateButton({ Title = "Open Gui Server Browser (Low Player and Ping)" }, function()
+	local G = game:GetService("HttpService")
+	game:GetService("TeleportService")
+	local f, K = game:GetService("Players"), game:GetService("TweenService")
+	local R, R, m = f.LocalPlayer, game.PlaceId, syn and syn.request or http_request or request
+	if not m then
+		warn("[ServerBrowser] Executor does not support http_request")
+		return
+	end
+	if game.CoreGui:FindFirstChild("SB_UI") then
+		game.CoreGui.SB_UI:Destroy()
+	end
+	local E, l, Q =
+		{ servers = {}, cursor = nil, finished = false, lastUpdate = 0, pages = 0 },
+		{
+			CACHE_TIME = 60,
+			MAX_SHOW = 50,
+			PAGE_DELAY = 5,
+			RETRY_MAX = 4,
+			RETRY_BASE = 2,
+			RETRY_JITTER = 5,
+			RATE_COOLDOWN = 30,
+		},
+		{
+			BG = Color3.fromRGB(10, 11, 16),
+			SURFACE = Color3.fromRGB(13, 14, 20),
+			ROW = Color3.fromRGB(16, 17, 26),
+			ROW_HOVER = Color3.fromRGB(20, 22, 35),
+			ROW_TOP = Color3.fromRGB(10, 22, 34),
+			BORDER = Color3.fromRGB(28, 31, 48),
+			BORDER_HOV = Color3.fromRGB(0, 80, 120),
+			CYAN = Color3.fromRGB(0, 212, 255),
+			CYAN_DIM = Color3.fromRGB(0, 80, 120),
+			GREEN = Color3.fromRGB(0, 204, 102),
+			GREEN_GLOW = Color3.fromRGB(0, 255, 136),
+			AMBER = Color3.fromRGB(255, 170, 0),
+			RED = Color3.fromRGB(255, 68, 85),
+			TEXT_PRI = Color3.fromRGB(232, 234, 240),
+			TEXT_SEC = Color3.fromRGB(80, 90, 120),
+			TEXT_DIM = Color3.fromRGB(45, 52, 82),
+		}
+	local function S(L, d, I)
+		local _ = Instance.new(L)
+		for L, o in pairs(d or {}) do
+			_[L] = o
+		end
+		if I then
+			_.Parent = I
+		end
+		return _
+	end
+	local function L(d, I)
+		return S("UICorner", { CornerRadius = UDim.new(0, d) }, I)
+	end
+	local function d(I, _, o, V)
+		return S("UIStroke", { Thickness = I, Color = _, Transparency = o or 0 }, V)
+	end
+	local function I(_, o, V, N, y)
+		K:Create(_, TweenInfo.new(V or 0.15, N or Enum.EasingStyle.Quad, y or Enum.EasingDirection.Out), o):Play()
+	end
+	local function K(_, o, V)
+		_.MouseEnter:Connect(function()
+			I(_, { BackgroundColor3 = V })
+		end)
+		_.MouseLeave:Connect(function()
+			I(_, { BackgroundColor3 = o })
+		end)
+	end
+	local function _()
+		return math.random() * l.RETRY_JITTER
+	end
+	local o = S(
+		"ScreenGui",
+		{ Name = "SB_UI", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true },
+		game.CoreGui
+	)
+	local V = S(
+		"Frame",
+		{
+			Name = "Window",
+			Size = UDim2.new(0, 580, 0, 500),
+			Position = UDim2.new(0.5, -290, 0.5, -250),
+			BackgroundColor3 = Q.SURFACE,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+		},
+		o
+	)
+	L(4, V)
+	d(1, Q.BORDER, 0, V)
+	do
+		local N, y, x
+		V.InputBegan:Connect(function(k)
+			if k.UserInputType == Enum.UserInputType.MouseButton1 then
+				N = true
+				y = k.Position
+				x = V.Position
+			end
+		end)
+		V.InputEnded:Connect(function(k)
+			local P, e = k.UserInputType, Enum.UserInputType.MouseButton1
+			if P == e then
+				N = false
+			end
+		end)
+		game:GetService("UserInputService").InputChanged:Connect(function(k)
+			if N and k.UserInputType == Enum.UserInputType.MouseMovement then
+				local N = k.Position - y
+				V.Position = UDim2.new(x.X.Scale, x.X.Offset + N.X, x.Y.Scale, x.Y.Offset + N.Y)
+			end
+		end)
+	end
+	f = S("Frame", { Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = Q.BG, BorderSizePixel = 0 }, V)
+	S(
+		"TextLabel",
+		{
+			Size = UDim2.new(0, 300, 0, 18),
+			Position = UDim2.new(0, 18, 0, 9),
+			BackgroundTransparency = 1,
+			Text = "SERVER BROWSER",
+			TextColor3 = Q.TEXT_PRI,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		},
+		f
+	)
+	S(
+		"TextLabel",
+		{
+			Size = UDim2.new(0, 360, 0, 14),
+			Position = UDim2.new(0, 18, 0, 30),
+			BackgroundTransparency = 1,
+			Text = "CACHE PAGE \194\183 LOAD MORE \194\183 LOWEST PLAYER / PING",
+			TextColor3 = Q.TEXT_DIM,
+			Font = Enum.Font.Gotham,
+			TextSize = 10,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		},
+		f
+	)
+	local N = S(
+		"TextButton",
+		{
+			Size = UDim2.new(0, 28, 0, 28),
+			Position = UDim2.new(1, -42, 0, 12),
+			BackgroundColor3 = Color3.fromRGB(26, 13, 13),
+			BorderSizePixel = 0,
+			Text = "X",
+			TextColor3 = Q.RED,
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+		},
+		f
+	)
+	L(3, N)
+	K(N, Color3.fromRGB(26, 13, 13), Color3.fromRGB(60, 20, 20))
+	N.MouseButton1Click:Connect(function()
+		o:Destroy()
+	end)
+	f = S(
+		"Frame",
+		{
+			Size = UDim2.new(1, 0, 0, 42),
+			Position = UDim2.new(0, 0, 0, 52),
+			BackgroundColor3 = Color3.fromRGB(11, 12, 17),
+			BorderSizePixel = 0,
+		},
+		V
+	)
+	local o = S(
+		"Frame",
+		{
+			Size = UDim2.new(0, 6, 0, 6),
+			Position = UDim2.new(0, 14, 0.5, -3),
+			BackgroundColor3 = Q.TEXT_DIM,
+			BorderSizePixel = 0,
+		},
+		f
+	)
+	L(99, o)
+	local N, y =
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(1, -300, 1, 0),
+				Position = UDim2.new(0, 26, 0, 0),
+				BackgroundTransparency = 1,
+				Text = "READY",
+				TextColor3 = Q.TEXT_SEC,
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			f
+		),
+		S(
+			"TextButton",
+			{
+				Size = UDim2.new(0, 82, 0, 26),
+				Position = UDim2.new(1, -270, 0.5, -13),
+				BackgroundColor3 = Color3.fromRGB(14, 22, 40),
+				BorderSizePixel = 0,
+				Text = "REFRESH",
+				TextColor3 = Color3.fromRGB(100, 140, 200),
+				Font = Enum.Font.GothamBold,
+				TextSize = 10,
+			},
+			f
+		)
+	L(3, y)
+	K(y, Color3.fromRGB(14, 22, 40), Color3.fromRGB(10, 30, 55))
+	local x = S(
+		"TextButton",
+		{
+			Size = UDim2.new(0, 82, 0, 26),
+			Position = UDim2.new(1, -182, 0.5, -13),
+			BackgroundColor3 = Color3.fromRGB(16, 32, 24),
+			BorderSizePixel = 0,
+			Text = "LOAD MORE",
+			TextColor3 = Q.GREEN,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+		},
+		f
+	)
+	L(3, x)
+	K(x, Color3.fromRGB(16, 32, 24), Color3.fromRGB(10, 48, 28))
+	local k = S(
+		"TextButton",
+		{
+			Size = UDim2.new(0, 82, 0, 26),
+			Position = UDim2.new(1, -94, 0.5, -13),
+			BackgroundColor3 = Color3.fromRGB(38, 18, 18),
+			BorderSizePixel = 0,
+			Text = "RESET",
+			TextColor3 = Q.RED,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+		},
+		f
+	)
+	L(3, k)
+	K(k, Color3.fromRGB(38, 18, 18), Color3.fromRGB(60, 20, 20))
+	local P = S(
+		"Frame",
+		{
+			Size = UDim2.new(1, 0, 0, 24),
+			Position = UDim2.new(0, 0, 0, 94),
+			BackgroundColor3 = Color3.fromRGB(11, 12, 17),
+			BorderSizePixel = 0,
+		},
+		V
+	)
+	local function e(Y, H, B)
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, B, 1, 0),
+				Position = UDim2.new(0, H, 0, 0),
+				BackgroundTransparency = 1,
+				Text = Y,
+				TextColor3 = Q.TEXT_DIM,
+				Font = Enum.Font.GothamBold,
+				TextSize = 9,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			P
+		)
+	end
+	e("#", 14, 28)
+	e("JOB ID", 42, 170)
+	e("PLAYERS", 220, 80)
+	e("PING", 310, 60)
+	local P = S(
+		"ScrollingFrame",
+		{
+			Size = UDim2.new(1, -8, 1, -172),
+			Position = UDim2.new(0, 4, 0, 118),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 3,
+			ScrollBarImageColor3 = Q.CYAN_DIM,
+			CanvasSize = UDim2.new(0, 0, 0, 0),
+		},
+		V
+	)
+	local e = S("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, P)
+	S(
+		"UIPadding",
+		{
+			PaddingTop = UDim.new(0, 6),
+			PaddingLeft = UDim.new(0, 4),
+			PaddingRight = UDim.new(0, 4),
+			PaddingBottom = UDim.new(0, 6),
+		},
+		P
+	)
+	f = S(
+		"Frame",
+		{
+			Size = UDim2.new(1, 0, 0, 30),
+			Position = UDim2.new(0, 0, 1, -30),
+			BackgroundColor3 = Color3.fromRGB(10, 11, 15),
+			BorderSizePixel = 0,
+		},
+		V
+	)
+	local Y, H, B =
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0.5, 0, 1, 0),
+				Position = UDim2.new(0, 14, 0, 0),
+				BackgroundTransparency = 1,
+				Text = "PLACE \194\183 " .. tostring(R),
+				TextColor3 = Q.TEXT_DIM,
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			f
+		),
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0.5, -14, 1, 0),
+				Position = UDim2.new(0.5, 0, 0, 0),
+				BackgroundTransparency = 1,
+				Text = "SHOWING 0 / 0",
+				TextColor3 = Q.TEXT_DIM,
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			},
+			f
+		),
+		S(
+			"Frame",
+			{
+				Size = UDim2.new(1, 0, 1, -52),
+				Position = UDim2.new(0, 0, 0, 52),
+				BackgroundColor3 = Q.SURFACE,
+				BackgroundTransparency = 0.05,
+				ZIndex = 20,
+				Visible = false,
+			},
+			V
+		)
+	local f, Z =
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(1, -20, 0, 36),
+				Position = UDim2.new(0, 10, 0.5, 10),
+				BackgroundTransparency = 1,
+				Text = "SCANNING SERVERS...",
+				TextColor3 = Q.CYAN,
+				Font = Enum.Font.GothamBold,
+				TextSize = 10,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextWrapped = true,
+				ZIndex = 21,
+			},
+			B
+		),
+		S(
+			"Frame",
+			{
+				Size = UDim2.new(1, -8, 0, 28),
+				Position = UDim2.new(0, 4, 0, 118),
+				BackgroundColor3 = Color3.fromRGB(38, 24, 6),
+				BorderSizePixel = 0,
+				ZIndex = 15,
+				Visible = false,
+			},
+			V
+		)
+	L(3, Z)
+	d(1, Q.AMBER, 0.4, Z)
+	local C = S(
+		"TextLabel",
+		{
+			Size = UDim2.new(1, -12, 1, 0),
+			Position = UDim2.new(0, 6, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "\226\143\179 429 RATE LIMITED \226\128\148 WAITING...",
+			TextColor3 = Q.AMBER,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 16,
+		},
+		Z
+	)
+	local function J(F)
+		C.Text = F
+		Z.Visible = true
+		P.Position = UDim2.new(0, 4, 0, 150)
+		P.Size = UDim2.new(1, -8, 1, -204)
+	end
+	local function F()
+		Z.Visible = false
+		P.Position = UDim2.new(0, 4, 0, 118)
+		P.Size = UDim2.new(1, -8, 1, -172)
+	end
+	local q = S(
+		"Frame",
+		{
+			Size = UDim2.new(0, 360, 0, 36),
+			Position = UDim2.new(0.5, -180, 1, -50),
+			BackgroundColor3 = Color3.fromRGB(10, 26, 40),
+			BorderSizePixel = 0,
+			ZIndex = 30,
+			Visible = false,
+		},
+		V
+	)
+	L(3, q)
+	local V = S(
+		"TextLabel",
+		{
+			Size = UDim2.new(1, -12, 1, 0),
+			Position = UDim2.new(0, 6, 0, 0),
+			BackgroundTransparency = 1,
+			Text = "READY",
+			TextColor3 = Q.CYAN,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextWrapped = true,
+			ZIndex = 31,
+		},
+		q
+	)
+	local c
+	local function D(r, n)
+		if c then
+			task.cancel(c)
+		end
+		V.Text = r
+		V.TextColor3 = n or Q.CYAN
+		q.Visible = true
+		c = task.delay(3.5, function()
+			q.Visible = false
+		end)
+	end
+	local function V(q, c)
+		N.Text = q
+		o.BackgroundColor3 = c or Q.TEXT_DIM
+	end
+	local function o(N)
+		return ({
+			RATE_LIMIT = "429 RATE LIMITED \226\128\148 TOO MANY REQUESTS",
+			FORBIDDEN = "403 FORBIDDEN \226\128\148 ACCESS BLOCKED",
+			UNAUTHORIZED = "401 UNAUTHORIZED",
+			SERVER_ERROR = "5xx ROBLOX SERVER ERROR",
+			NETWORK_ERROR = "NETWORK / EXECUTOR ERROR",
+			INVALID_JSON = "INVALID JSON RESPONSE",
+			EMPTY_BODY = "EMPTY RESPONSE BODY",
+		})[N] or "REQUEST FAILED: " .. tostring(N)
+	end
+	local function N(q, c)
+		local r = 0
+		for n = 0, l.RETRY_MAX, 1 do
+			local u, W = pcall(function()
+				return m({
+					Url = q,
+					Method = "GET",
+					Headers = { ["User-Agent"] = "Mozilla/5.0", Accept = "application/json" },
+				})
+			end)
+			if not u or not W then
+				return nil, "NETWORK_ERROR"
+			end
+			u = W.StatusCode or W.Status or 0
+			if u == 429 then
+				r += 1
+				if n >= l.RETRY_MAX then
+					return nil, "RATE_LIMIT"
+				end
+				local m = if r >= 2 then l.RATE_COOLDOWN + _() else math.pow(l.RETRY_BASE, n + 1) + _()
+				local _ = string.format(
+					"\226\143\179 429 RATE LIMITED \226\128\148 WAITING %.0fs THEN RETRYING (%d/%d)",
+					m,
+					n + 1,
+					l.RETRY_MAX
+				)
+				if c then
+					J(_)
+					B.Visible = false
+				else
+					B.Visible = true
+					f.Text = _
+				end
+				V("RATE LIMITED \226\128\148 WAITING " .. math.floor(m) .. "s", Q.AMBER)
+				D(string.format("\226\143\179 429 \226\128\148 RETRYING IN %.0fs", m), Q.AMBER)
+				warn(
+					string.format(
+						"[ServerBrowser] 429 \226\128\148 waiting %.1fs (attempt %d/%d)",
+						m,
+						n + 1,
+						l.RETRY_MAX
+					)
+				)
+				local _ = math.floor(m)
+				task.spawn(function()
+					while _ > 0 do
+						task.wait(1)
+						_ -= 1
+						local q = string.format(
+							"\226\143\179 429 RATE LIMITED \226\128\148 %.0fs REMAINING (%d/%d)",
+							_,
+							n + 1,
+							l.RETRY_MAX
+						)
+						if c then
+							if Z.Visible then
+								C.Text = q
+							end
+						elseif B.Visible then
+							f.Text = q
+						end
+					end
+				end)
+				task.wait(m)
+				if c then
+					F()
+				end
+				continue
+			end
+			if u == 403 then
+				return nil, "FORBIDDEN"
+			end
+			if u == 401 then
+				return nil, "UNAUTHORIZED"
+			end
+			if u >= 500 then
+				return nil, "SERVER_ERROR"
+			end
+			if u ~= 200 and u ~= 0 then
+				return nil, "HTTP_" .. tostring(u)
+			end
+			if not W.Body or W.Body == "" then
+				return nil, "EMPTY_BODY"
+			end
+			local m, _ = pcall(G.JSONDecode, G, W.Body)
+			if not m or not _ then
+				return nil, "INVALID_JSON"
+			end
+			return _, nil
+		end
+		return nil, "RATE_LIMIT"
+	end
+	local function m()
+		for _, _ in ipairs(P:GetChildren()) do
+			if _:IsA("Frame") then
+				_:Destroy()
+			end
+		end
+	end
+	local function _()
+		table.sort(E.servers, function(Z, C)
+			local q, c = Z.playing or 999, C.playing or 999
+			if q ~= c then
+				return q < c
+			end
+			return (Z.ping or 999) < (C.ping or 999)
+		end)
+	end
+	local function Z(C)
+		if C < 100 then
+			return Q.GREEN_GLOW
+		elseif C < 200 then
+			return Q.AMBER
+		else
+			return Q.RED
+		end
+	end
+	local function C(q)
+		if q > 0.8 then
+			return Q.RED
+		elseif q > 0.5 then
+			return Q.AMBER
+		else
+			return Q.CYAN
+		end
+	end
+	local function q(c, r)
+		local n = r == 1
+		local u = n and Q.ROW_TOP or Q.ROW
+		local W =
+			S("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = u, BorderSizePixel = 0, LayoutOrder = r }, P)
+		L(3, W)
+		local O = d(1, n and Q.CYAN_DIM or Q.BORDER, 0, W)
+		W.MouseEnter:Connect(function()
+			I(W, { BackgroundColor3 = Q.ROW_HOVER })
+			I(O, { Color = Q.BORDER_HOV })
+		end)
+		W.MouseLeave:Connect(function()
+			I(W, { BackgroundColor3 = u })
+			I(O, { Color = n and Q.CYAN_DIM or Q.BORDER })
+		end)
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, 28, 1, 0),
+				Position = UDim2.new(0, 10, 0, 0),
+				BackgroundTransparency = 1,
+				Text = string.format("%02d", r),
+				TextColor3 = n and Q.CYAN or Q.TEXT_DIM,
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			W
+		)
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, 160, 0, 14),
+				Position = UDim2.new(0, 44, 0, 8),
+				BackgroundTransparency = 1,
+				Text = tostring(c.id):sub(1, 18) .. "...",
+				TextColor3 = Color3.fromRGB(60, 75, 110),
+				Font = Enum.Font.Code,
+				TextSize = 10,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			W
+		)
+		local d, I = c.playing or 0, c.maxPlayers or 20
+		r = d / math.max(I, 1)
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, 80, 0, 14),
+				Position = UDim2.new(0, 44, 0, 26),
+				BackgroundTransparency = 1,
+				Text = d .. "/" .. I .. " players",
+				TextColor3 = Q.TEXT_DIM,
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			W
+		)
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, 50, 0, 20),
+				Position = UDim2.new(0, 210, 0, 4),
+				BackgroundTransparency = 1,
+				Text = tostring(d),
+				TextColor3 = Q.TEXT_PRI,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			W
+		)
+		d = S(
+			"Frame",
+			{
+				Size = UDim2.new(0, 50, 0, 2),
+				Position = UDim2.new(0, 210, 0, 28),
+				BackgroundColor3 = Color3.fromRGB(22, 24, 36),
+				BorderSizePixel = 0,
+			},
+			W
+		)
+		L(1, d)
+		L(
+			1,
+			S(
+				"Frame",
+				{ Size = UDim2.new(math.clamp(r, 0, 1), 0, 1, 0), BackgroundColor3 = C(r), BorderSizePixel = 0 },
+				d
+			)
+		)
+		d = c.ping or 999
+		S(
+			"TextLabel",
+			{
+				Size = UDim2.new(0, 55, 1, 0),
+				Position = UDim2.new(0, 278, 0, 0),
+				BackgroundTransparency = 1,
+				Text = d .. "ms",
+				TextColor3 = Z(d),
+				Font = Enum.Font.GothamBold,
+				TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			},
+			W
+		)
+		d = S(
+			"TextButton",
+			{
+				Size = UDim2.new(0, 72, 0, 28),
+				Position = UDim2.new(1, -82, 0.5, -14),
+				BackgroundColor3 = Color3.fromRGB(10, 30, 18),
+				BorderSizePixel = 0,
+				Text = "JOIN",
+				TextColor3 = Q.GREEN,
+				Font = Enum.Font.GothamBold,
+				TextSize = 10,
+			},
+			W
+		)
+		L(3, d)
+		K(d, Color3.fromRGB(10, 30, 18), Color3.fromRGB(8, 44, 24))
+		d.MouseButton1Click:Connect(function()
+			D("TELEPORTING TO " .. tostring(c.id):sub(1, 16) .. "...", Q.CYAN)
+			local K, S = pcall(function()
+				game:GetService("ReplicatedStorage").__ServerBrowser:InvokeServer("teleport", c.id)
+			end)
+			if not K then
+				D("TELEPORT FAILED: " .. tostring(S), Q.RED)
+				V("TELEPORT FAILED", Q.RED)
+			end
+		end)
+	end
+	local function K()
+		m()
+		_()
+		local S = #E.servers
+		local L = math.min(S, l.MAX_SHOW)
+		for d = 1, L, 1 do
+			q(E.servers[d], d)
+		end
+		P.CanvasSize = UDim2.new(0, 0, 0, e.AbsoluteContentSize.Y + 16)
+		H.Text = "SHOWING " .. L .. " / " .. S
+		Y.Text = "PLACE \194\183 " .. tostring(R) .. " \194\183 PAGE " .. tostring(E.pages)
+		if E.finished then
+			V("CACHE DONE \226\128\148 " .. S .. " SERVERS", Q.GREEN_GLOW)
+		else
+			V("CACHE SAVED \226\128\148 " .. S .. " SERVERS \226\128\148 PAGE " .. E.pages, Q.CYAN)
+		end
+	end
+	local function S()
+		E.servers = {}
+		E.cursor = nil
+		E.finished = false
+		E.lastUpdate = 0
+		E.pages = 0
+		F()
+		m()
+		H.Text = "SHOWING 0 / 0"
+		Y.Text = "PLACE \194\183 " .. tostring(R)
+		V("CACHE RESET", Q.RED)
+		D("CACHE RESET", Q.RED)
+	end
+	local m = false
+	local function L(d, I)
+		if m then
+			return
+		end
+		m = true
+		if I then
+			S()
+		end
+		y.Active = false
+		x.Active = false
+		k.Active = false
+		y.Text = "LOADING"
+		x.Text = "WAIT"
+		local _, P = 0
+		repeat
+			if E.finished then
+				break
+			end
+			_ += 1
+			E.pages = E.pages + 1
+			I = #E.servers > 0
+			if I then
+				B.Visible = false
+			else
+				B.Visible = true
+				f.Text = "SCANNING PAGE " .. E.pages .. "\226\128\166"
+			end
+			V("PAGE " .. E.pages .. " \226\128\148 " .. #E.servers .. " FOUND", Q.AMBER)
+			local e = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(R)
+			local R, Y = N(if E.cursor then e .. "&cursor=" .. G:UrlEncode(E.cursor) else e, I)
+			if not R then
+				e = o(Y)
+				if not I then
+					f.Text = e
+				end
+				V(e, Q.RED)
+				D(e, Q.RED)
+				warn("[ServerBrowser] " .. e .. " | Page: " .. E.pages)
+				P = Y
+				break
+			end
+			for G, G in ipairs(R.data or {}) do
+				if G.id and G.id ~= game.JobId then
+					e, Y = G.playing or 0, G.maxPlayers or 0
+					if Y == 0 or e < Y then
+						table.insert(E.servers, G)
+					end
+				end
+			end
+			E.cursor = R.nextPageCursor
+			E.lastUpdate = tick()
+			if not E.cursor or E.cursor == "" then
+				E.finished = true
+				E.cursor = nil
+			end
+			if not E.finished and _ < d then
+				R = string.format("PAGE %d DONE \226\128\148 WAITING %.1fs\226\128\166", E.pages, l.PAGE_DELAY)
+				if #E.servers > 0 then
+					K()
+					J(R)
+				else
+					f.Text = R
+				end
+				V(R, Q.CYAN)
+				task.wait(l.PAGE_DELAY)
+				F()
+			end
+		until _ >= d
+		B.Visible = false
+		F()
+		K()
+		if P then
+			if #E.servers > 0 then
+				D(o(P) .. " \226\128\148 SHOWING " .. #E.servers .. " CACHED", Q.AMBER)
+				V(o(P) .. " | PARTIAL " .. #E.servers, Q.AMBER)
+			else
+				V(o(P), Q.RED)
+			end
+		elseif E.finished then
+			V("FULL SCAN DONE \226\128\148 " .. #E.servers .. " SERVERS", Q.GREEN_GLOW)
+			D("SCAN COMPLETE \226\128\148 " .. #E.servers .. " SERVERS", Q.GREEN_GLOW)
+		else
+			V("PAGE SAVED \226\128\148 CLICK LOAD MORE TO CONTINUE", Q.CYAN)
+		end
+		y.Active = true
+		x.Active = true
+		k.Active = true
+		y.Text = "REFRESH"
+		x.Text = "LOAD MORE"
+		m = false
+	end
+	y.MouseButton1Click:Connect(function()
+		task.spawn(function()
+			local G = tick() - E.lastUpdate
+			if #E.servers > 0 and G <= l.CACHE_TIME then
+				K()
+				D("CACHE STILL FRESH (" .. math.floor(l.CACHE_TIME - G) .. "s) \226\128\148 RESET TO RELOAD", Q.CYAN)
+				return
+			end
+			L(2, true)
+		end)
+	end)
+	x.MouseButton1Click:Connect(function()
+		task.spawn(function()
+			if E.finished then
+				D("ALL PAGES LOADED \226\128\148 NO MORE SERVERS", Q.AMBER)
+				V("NO MORE PAGES", Q.AMBER)
+				return
+			end
+			L(2, false)
+		end)
+	end)
+	k.MouseButton1Click:Connect(function()
+		if not m then
+			S()
+		end
+	end)
+	task.spawn(function()
+		L(2, true)
+	end)
+end)
+StatusPlaceId = SectionServer.CreateLabel({ Title = "PlaceId: " .. game.PlaceId })
+local G = ""
+SectionServer.CreateBox(
+	{ Title = "Input JobId Normal And JobId BananaCat", Placeholder = "Type here", Number = false, Default = nil },
+	function(f)
+		G = f
+	end
+)
+SectionServer.CreateToggle({ Title = "Spam Join", Desc = nil, Default = Settings["Spam Join"] or false }, function(f)
+	SaveSettings("Spam Join", f)
+end)
+if not (bit32 or bit) then
+	({}).bxor = function(f, K)
+		local R, m = 0, 1
+		while f > 0 or K > 0 do
+			local E, l = f % 2, K % 2
+			f, K, R, m = (f - E) / 2, (K - l) / 2, if E ~= l then R + m else R, m * 2
+		end
+		return R
+	end
+end
+local f = loadstring(
+	'local function EQ(a, r)\10 local b, c = nil, nil\10 local success = pcall(function()\10 b, c = a, r\10 end)\10\10 if not success or b == nil or c == nil then\10 return false\10 end\10\10 if type(b) ~= type(c) then\10 return false\10 end\10\10 local d = { c, b, c, b }\10 if d[1] ~= d[1] then\10 return false\10 end\10 if d[1] ~= d[2] then\10 return false\10 end\10 if d[2] ~= d[1] then\10 return false\10 end\10\10 local e, f, g = 1 and 2, 2 and nil, true == not not true\10\10 if type(b) == "number" and type(c) == "number" then\10 if e and g and not f then\10 return b == c\10 end\10 elseif type(b) == "string" and type(c) == "string" then\10 if e and g then\10 return b == c\10 end\10 else\10 return b == c\10 end\10\10 return false\10end\10\10local function _vrf()\10 local x = os.time and os.time() or 12345\10 if tostring(print):find("function") == nil then\10 while true do\10 end\10 end\10 if tostring(type):find("function") == nil then\10 while true do\10 end\10 end\10 if (x * x + x) % 2 ~= 0 then\10 while true do\10 end\10 end\10 if not EQ(x, x) then\10 while true do\10 end\10 end\10end\10\10local function _gct()\10 _vrf()\10 local s, p1, p2, p3 = 17, {}, {}, {}\10 local _m = { [17] = 23, [23] = 41, [41] = 999 }\10\10 while true do\10 if s == 17 then\10 for i = 0, 255 do\10 local c = ("%c"):format(i)\10 p1[i] = c\10 p2[c] = i\10 end\10 s = _m[17]\10 elseif s == 23 then\10 for i = 0, 255 do\10 p3[i] = p1[i]\10 end\10 s = _m[23]\10 elseif s == 41 then\10 if EQ(s, 41) then\10 return p3, p2\10 else\10 while true do\10 end\10 end\10 else\10 while true do\10 end\10 end\10 end\10end\10\10local _CT, _BT = _gct()\10\10local _sp = (function()\10 local _xk = { 0x61, 0x9A, 0x43, 0xF1, 0x27, 0xBC, 0x58, 0x0D, 0xE7, 0x33 }\10\10 local _enc = {\10 { 0x9A, 0x71, 0x24, 0xEF, 0x38, 0x4C },\10 { 0x7D, 0xA1, 0x55, 0x92, 0xB7, 0x44, 0x18 },\10 { 0x2F, 0xC3, 0x89, 0x11, 0xD4, 0x67 },\10 { 0xA8, 0x3E, 0xD1, 0x5B },\10 { 0x44, 0xE2, 0x71, 0x9C, 0x0A, 0xD8, 0x61, 0xF4 },\10 { 0x1E, 0x7B, 0xC0, 0x35, 0x92, 0xAF, 0x4D, 0x28 },\10 { 0xF3, 0x60, 0x1A, 0x87, 0xCE, 0x39, 0x54 },\10 { 0x88, 0x2D, 0xB6, 0x41, 0xFA, 0x73, 0x19, 0xCC, 0x05 },\10 }\10\10 local function _dec(data, seed)\10 local result = ""\10 local state = seed or 0x53\10\10 for i = 1, #data do\10 local byte = data[i]\10 local keyIdx = ((i - 1) % #_xk) + 1\10 local key = _xk[keyIdx]\10\10 byte = bit32.bxor(byte, key)\10 byte = (byte - state + 256) % 256\10 byte = bit32.bxor(byte, (i * 23) % 256)\10 state = (state + i + key + 17) % 256\10\10 result = result .. _CT[byte]\10 end\10\10 return result\10 end\10\10 local _d = {}\10 for i = 1, #_enc do\10 _d[i] = _dec(_enc[i], (i * 0x29) % 256)\10 end\10\10 return _d\10end)()\10\10local function _gb(str, pos)\10 _vrf()\10 local c, s = 0, 5\10 local _states = { [5] = 7, [7] = 11, [11] = 999 }\10\10 while true do\10 if s == 5 then\10 for ch in str:gmatch(".") do\10 c = c + 1\10 if c == pos then\10 s = _states[5]\10 break\10 end\10 end\10 if s ~= 7 then\10 s = _states[11]\10 end\10 elseif s == 7 then\10 local ch = ""\10 local cnt = 0\10 for c2 in str:gmatch(".") do\10 cnt = cnt + 1\10 if cnt == pos then\10 ch = c2\10 break\10 end\10 end\10 if EQ(_BT[ch] or 0, _BT[ch] or 0) then\10 return _BT[ch] or 0\10 end\10 elseif s == 11 then\10 return 0\10 end\10 end\10end\10\10local function _tc(num)\10 if EQ(num, num) then\10 return _CT[num % 256]\10 end\10 while true do\10 end\10end\10\10local function _js(tbl)\10 local r, s = "", 3\10 local _sm = { [3] = 8, [8] = 999 }\10\10 while true do\10 if s == 3 then\10 for i = 1, #tbl do\10 r = r .. tbl[i]\10 end\10 s = _sm[3]\10 elseif s == 8 then\10 if EQ(r, r) then\10 return r\10 end\10 end\10 end\10end\10\10local function _gl(str)\10 _vrf()\10 local c = 0\10 for _ in str:gmatch(".") do\10 c = c + 1\10 end\10 if EQ(c, c) then\10 return c\10 end\10 return 0\10end\10\10local function _rp(str, pat, rep)\10 _vrf()\10 local r, pl, m = "", _gl(pat), true\10\10 for i = 1, pl do\10 if _gb(str, i) ~= _gb(pat, i) then\10 m = false\10 break\10 end\10 end\10\10 if m and EQ(m, true) then\10 r = rep\10 for i = pl + 1, _gl(str) do\10 local ch = ""\10 local cnt = 0\10 for c in str:gmatch(".") do\10 cnt = cnt + 1\10 if cnt == i then\10 ch = c\10 break\10 end\10 end\10 r = r .. ch\10 end\10 return r\10 end\10\10 return str\10end\10\10local function _cs(...)\10 local args, r = { ... }, ""\10 for i = 1, #args do\10 r = r .. args[i]\10 end\10 if EQ(r, r) then\10 return r\10 end\10 return ""\10end\10\10local function _gks(key, len)\10 _vrf()\10 local ks, kl, st = {}, _gl(key), 0\10\10 for i = 1, len do\10 local kp = ((i - 1) % kl) + 1\10 local kb = _gb(key, kp)\10 st = (st + kb + i + ((i * 11) % 256)) % 256\10 ks[i] = (kb + st + (i * 17) + ((kb * 3) % 256)) % 256\10 end\10\10 if EQ(#ks, len) then\10 return ks\10 end\10 return {}\10end\10\10local function _mix_key_material(key, salt)\10 _vrf()\10 local rev = key:reverse()\10 local out = {}\10 local src = _cs(key, salt, rev, _tc(_gl(key) % 256), _tc(_gl(salt) % 256))\10\10 for i = 1, _gl(src) do\10 local b = _gb(src, i)\10 b = bit32.bxor(b, (i * 29) % 256)\10 b = (b + ((i * 7) % 256)) % 256\10 out[i] = _tc(b)\10 end\10\10 return _js(out)\10end\10\10local function _derive_stream(key, salt, len)\10 _vrf()\10 local km = _mix_key_material(key, salt)\10 return _gks(km, len)\10end\10\10local function _randb()\10 return math.random(0, 255)\10end\10\10local function _gensalt128()\10 _vrf()\10 local t = {}\10 for i = 1, 16 do\10 t[i] = _tc(_randb())\10 end\10 return _js(t)\10end\10\10local function _secure_round_enc(key, data, salt, round_idx)\10 _vrf()\10 local dl = _gl(data)\10 local ks = _derive_stream(_cs(key, _tc(48 + round_idx)), salt, dl)\10 local r = {}\10 local st = (_gl(key) + _gl(salt) + round_idx * 37 + 91) % 256\10\10 for i = 1, dl do\10 local db = _gb(data, i)\10 local sb = _gb(salt, ((i + round_idx - 2) % 16) + 1)\10 local kk = ks[i]\10\10 st = (st + kk + sb + i + round_idx) % 256\10\10 local enc = db\10 enc = bit32.bxor(enc, kk)\10 enc = (enc + st + sb) % 256\10 enc = bit32.bxor(enc, ((i * 31) + sb + round_idx * 9) % 256)\10 enc = (enc + ((kk * 5) % 256)) % 256\10\10 r[i] = _tc(enc)\10 end\10\10 return _js(r)\10end\10\10local function _secure_round_dec(key, data, salt, round_idx)\10 _vrf()\10 local dl = _gl(data)\10 local ks = _derive_stream(_cs(key, _tc(48 + round_idx)), salt, dl)\10 local r = {}\10 local st = (_gl(key) + _gl(salt) + round_idx * 37 + 91) % 256\10\10 for i = 1, dl do\10 local sb = _gb(salt, ((i + round_idx - 2) % 16) + 1)\10 local kk = ks[i]\10\10 st = (st + kk + sb + i + round_idx) % 256\10\10 local eb = _gb(data, i)\10\10 local db = eb\10 db = (db - ((kk * 5) % 256) + 256) % 256\10 db = bit32.bxor(db, ((i * 31) + sb + round_idx * 9) % 256)\10 db = (db - st - sb + 512) % 256\10 db = bit32.bxor(db, kk)\10\10 r[i] = _tc(db)\10 end\10\10 return _js(r)\10end\10\10local function _ae(key, data, salt, rnd)\10 _vrf()\10 rnd = rnd or 3\10 local r = data\10\10 for rd = 1, rnd do\10 r = _secure_round_enc(key, r, salt, rd)\10 if not EQ(r, r) then\10 while true do\10 end\10 end\10 end\10\10 return r\10end\10\10local function _ad(key, data, salt, rnd)\10 _vrf()\10 rnd = rnd or 3\10 local r = data\10\10 for rd = rnd, 1, -1 do\10 r = _secure_round_dec(key, r, salt, rd)\10 if not EQ(r, r) then\10 while true do\10 end\10 end\10 end\10\10 return r\10end\10\10local _b64 = (function()\10 local chs = string.char(\10 65,\10 66,\10 67,\10 68,\10 69,\10 70,\10 71,\10 72,\10 73,\10 74,\10 75,\10 76,\10 77,\10 78,\10 79,\10 80,\10 81,\10 82,\10 83,\10 84,\10 85,\10 86,\10 87,\10 88,\10 89,\10 90,\10 97,\10 98,\10 99,\10 100,\10 101,\10 102,\10 103,\10 104,\10 105,\10 106,\10 107,\10 108,\10 109,\10 110,\10 111,\10 112,\10 113,\10 114,\10 115,\10 116,\10 117,\10 118,\10 119,\10 120,\10 121,\10 122,\10 48,\10 49,\10 50,\10 51,\10 52,\10 53,\10 54,\10 55,\10 56,\10 57,\10 43,\10 47\10 )\10\10 local function enc(data)\10 _vrf()\10 local r, dl = {}, _gl(data)\10 local i = 1\10\10 while i <= dl do\10 local b1 = _gb(data, i)\10 local b2 = i + 1 <= dl and _gb(data, i + 1) or 0\10 local b3 = i + 2 <= dl and _gb(data, i + 2) or 0\10\10 local n ... (Còn 572 KB)
