@@ -103,7 +103,7 @@ function Report(message)
     reportedErrors[message] = true
     print("Error\n\n" .. tostring(message) .. "\n\n")
     request({
-        Url = "https://discord.com/api/webhooks/1175462623169482914/fbY5bPXe9WheXa03-c5QQlVBTOWXHIYhy6KVF34zwm4tBeHCvCSj4V73EbMamyQPynOf",
+        Url = "",
         Method = "POST",
         Headers = {['Content-Type'] = "application/json"},
         Body = game:GetService("HttpService"):JSONEncode(Build(message)),
@@ -126,7 +126,7 @@ Config = {
 
         -- Swords 
         Saber = true,
-        CursedDualKatana = true,
+        CursedDualKatana = false,
 
         -- Guns 
         SoulGuitar = true,
