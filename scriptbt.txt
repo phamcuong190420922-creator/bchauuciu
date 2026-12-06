@@ -570,7 +570,7 @@ return function(players, storage, state, movement, config, makeSkillState)
     local skillState, activationSerial, activationKey, activationTool, activationCharacter = nil, 0, nil, nil, nil
     local retryAt, cursor, sequenceTarget, sequenceCharacter, sequenceOwn = {}, 1, nil, nil, nil
     local handoff
-    local combatController,nextM1=nil,0
+    local combatController,nextM1,regAttack,regHit,nextClientAnim=nil,0,nil,nil,0
     local debug = {Checks = {}, History = {}, Inputs = 0, Accepted = 0, Missed = 0}
     state.ComboDebug = debug
     local function status(value)
@@ -917,7 +917,7 @@ return function(players, storage, state, movement, config, makeSkillState)
                 and state.Target == target and target and target.Parent and target.Character == enemy and player.Character == character
                 and root and humanoid and humanoid.Health > 0 and enemyHum and enemyHum.Health > 0
                 and movement:GetAim() == part and part and part.Parent == enemy
-                and (root.Position-part.Position).Magnitude <= 8 and not blocked(character)
+                and (root.Position-part.Position).Magnitude <= (tonumber(config.M1Range) or 50) and not blocked(character)
         end
         if os.clock() < nextM1 or os.clock()-(debug.InputAt or -math.huge) < 0.25 or not allowed() then return end
         local equipped=character:FindFirstChildOfClass("Tool")
@@ -930,8 +930,17 @@ return function(players, storage, state, movement, config, makeSkillState)
             end
         end
         if not tool or tool.Enabled == false then return end
-        nextM1=os.clock()+3
-        if not combatController then
+        local m1Delay=tonumber(config.M1Delay) or 0.22
+        nextM1=os.clock()+m1Delay
+        if not regAttack or not regHit then
+            local modules=storage:FindFirstChild("Modules")
+            local net=modules and modules:FindFirstChild("Net")
+            if net then
+                local ra,rh=net:FindFirstChild("RE/RegisterAttack"),net:FindFirstChild("RE/RegisterHit")
+                if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack,regHit=ra,rh end
+            end
+        end
+        if not regAttack and not combatController then
             local folder=storage:FindFirstChild("Controllers")
             local module=folder and folder:FindFirstChild("CombatController")
             if not module then debug.M1Status="NO COMBAT CONTROLLER";nextM1=os.clock()+1;return end
@@ -954,23 +963,36 @@ return function(players, storage, state, movement, config, makeSkillState)
         end
         local busy=type(skillState.CastBusy) == "function" and skillState.CastBusy(tool)
         if busy == true then return end
-        local getIdentity,setIdentity=getthreadidentity or getidentity,setthreadidentity or setidentity
-        local previous,changed
-        if type(getIdentity) == "function" and type(setIdentity) == "function" then
-            local ok,value=pcall(getIdentity)
-            if ok and type(value) == "number" and value ~= 2 then previous=value;setIdentity(2);changed=true end
-        end
-        local ok,result=pcall(combatController.Attack,combatController,tool,{UserInputType=Enum.UserInputType.MouseButton1})
-        if changed then
-            local restored,err=pcall(setIdentity,previous)
-            if not restored then error("M1 identity restore failed: "..tostring(err),0) end
+        local ok,result=false,false
+        if regAttack and regHit then
+            local hitPart=enemy:FindFirstChild("Head") or part
+            ok=pcall(function()
+                regAttack:FireServer(0)
+                regHit:FireServer(hitPart,{})
+            end)
+            result=ok
+            if combatController and os.clock() >= nextClientAnim and (root.Position-part.Position).Magnitude <= 18 then
+                nextClientAnim=os.clock()+0.8
+                pcall(combatController.Attack,combatController,tool,{UserInputType=Enum.UserInputType.MouseButton1})
+            end
+        else
+            local getIdentity,setIdentity=getthreadidentity or getidentity,setthreadidentity or setidentity
+            local previous,changed
+            if type(getIdentity) == "function" and type(setIdentity) == "function" then
+                local okId,value=pcall(getIdentity)
+                if okId and type(value) == "number" and value ~= 2 then previous=value;setIdentity(2);changed=true end
+            end
+            ok,result=pcall(combatController.Attack,combatController,tool,{UserInputType=Enum.UserInputType.MouseButton1})
+            if changed then
+                local restored,err=pcall(setIdentity,previous)
+                if not restored then error("M1 identity restore failed: "..tostring(err),0) end
+            end
         end
         debug.M1Status=not ok and "M1 ERROR: "..tostring(result):sub(-70) or result == false and "M1 NATIVE WAIT" or "M1 REQUESTED"
-        if not ok then nextM1=os.clock()+3 end
+        if not ok then nextM1=os.clock()+1 end
         if ok and result ~= false then
             debug.M1Requests=(debug.M1Requests or 0)+1;debug.M1Tool,debug.M1At=tool.Name,os.clock()
             status("M1: "..tool.Name)
-            task.wait(0.12)
         end
     end
     local events = storage:FindFirstChild("Events")
@@ -4919,7 +4941,7 @@ return function(players, storage, world, state, config, sea, movement)
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt = 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
-    local combatController, lodPart, lastLoggedStatus = nil, nil, nil
+    local combatController, lodPart, lastLoggedStatus, regAttack, regHit, nextAnimAt = nil, nil, nil, nil, nil, 0
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
         state.VenomStatus = text
@@ -5141,7 +5163,7 @@ return function(players, storage, world, state, config, sea, movement)
         end
         return false
     end
-    local function attackTool(player, char, hum, tool, useSkillZ)
+    local function attackTool(player, char, hum, tool, useSkillZ, targetModel, targetRoot)
         if not tool or not char or not hum or hum.Health <= 0 then return end
         if tool.Parent ~= char then
             hum:EquipTool(tool)
@@ -5149,25 +5171,63 @@ return function(players, storage, world, state, config, sea, movement)
             if stopped or player.Character ~= char or tool.Parent ~= char then return end
         end
         if os.clock() >= nextAttackAt then
-            local delaySec = tonumber(config.PvEM1Delay) or (useSkillZ and 0.65 or 0.45)
+            local delaySec = tonumber(config.PvEM1Delay) or (useSkillZ and 0.55 or 0.2)
             nextAttackAt = os.clock() + delaySec
-            if not combatController then
-                local folder = storage:FindFirstChild("Controllers")
-                local mod = folder and folder:FindFirstChild("CombatController")
-                if mod then
-                    local ok, ctrl = pcall(require, mod)
-                    if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+            local didFast = false
+            if not useSkillZ and targetModel and targetRoot and targetRoot.Parent then
+                if not regAttack or not regHit then
+                    local modules = storage:FindFirstChild("Modules")
+                    local net = modules and modules:FindFirstChild("Net")
+                    if net then
+                        local ra, rh = net:FindFirstChild("RE/RegisterAttack"), net:FindFirstChild("RE/RegisterHit")
+                        if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
+                    end
+                end
+                if regAttack and regHit then
+                    local maxRange = tonumber(config.M1Range) or 55
+                    local mainPart = targetModel:FindFirstChild("Head") or targetRoot
+                    local hits = {}
+                    local myRoot = char:FindFirstChild("HumanoidRootPart")
+                    local enemies = world:FindFirstChild("Enemies")
+                    if myRoot and enemies then
+                        for _, npc in ipairs(enemies:GetChildren()) do
+                            if npc ~= targetModel then
+                                local nr = npc:FindFirstChild("HumanoidRootPart")
+                                local nh = npc:FindFirstChildOfClass("Humanoid")
+                                local np = npc:FindFirstChild("Head") or nr
+                                if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
+                                    hits[#hits + 1] = {npc, np}
+                                    if #hits >= 4 then break end
+                                end
+                            end
+                        end
+                    end
+                    didFast = pcall(function()
+                        regAttack:FireServer(0)
+                        regHit:FireServer(mainPart, hits)
+                    end)
                 end
             end
-            if combatController then
-                local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
-                local prev, changed
-                if type(getId) == "function" and type(setId) == "function" then
-                    local ok, val = pcall(getId)
-                    if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
+            if not didFast or os.clock() >= nextAnimAt then
+                if didFast then nextAnimAt = os.clock() + 0.8 end
+                if not combatController then
+                    local folder = storage:FindFirstChild("Controllers")
+                    local mod = folder and folder:FindFirstChild("CombatController")
+                    if mod then
+                        local ok, ctrl = pcall(require, mod)
+                        if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+                    end
                 end
-                pcall(combatController.Attack, combatController, tool, {UserInputType = Enum.UserInputType.MouseButton1})
-                if changed then pcall(setId, prev) end
+                if combatController then
+                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
+                    local prev, changed
+                    if type(getId) == "function" and type(setId) == "function" then
+                        local ok, val = pcall(getId)
+                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
+                    end
+                    pcall(combatController.Attack, combatController, tool, {UserInputType = Enum.UserInputType.MouseButton1})
+                    if changed then pcall(setId, prev) end
+                end
             end
         end
         if useSkillZ and inputOk and os.clock() >= nextSkillAt then
@@ -5301,15 +5361,16 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomAimPart = mobRoot
                                 local melee = getMeleeTool(player)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
+                                local m1Range = tonumber(config.M1Range) or 55
                                 if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 8, 0)
-                                    if (root.Position - state.VenomMoveGoal).Magnitude <= 22 then
-                                        attackTool(player, char, hum, melee, false)
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 10, 0)
+                                    if (root.Position - mobRoot.Position).Magnitude <= m1Range then
+                                        attackTool(player, char, hum, melee, false, mob, mobRoot)
                                     end
                                 else
                                     state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 16, 0)
-                                    if (root.Position - state.VenomMoveGoal).Magnitude <= 35 then
-                                        attackTool(player, char, hum, venomTool, mastery >= 1)
+                                    if (root.Position - mobRoot.Position).Magnitude <= 45 then
+                                        attackTool(player, char, hum, venomTool, mastery >= 1, mob, mobRoot)
                                     end
                                 end
                             end
@@ -5342,10 +5403,10 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomHop = false
                                 setStatus(inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
-                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 9 or 18, 0)
-                                if inWs and (root.Position - bossRoot.Position).Magnitude <= 35 then
+                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 12 or 18, 0)
+                                if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.M1Range) or 55) then
                                     local melee = getMeleeTool(player)
-                                    if melee then attackTool(player, char, hum, melee, false) end
+                                    if melee then attackTool(player, char, hum, melee, false, boss, bossRoot) end
                                 end
                                 task.wait(0.1)
                             elseif fightingBoss then
