@@ -404,6 +404,101 @@ Aim.Config.IsAllowedTarget = allowed
 return Aim
 end
 end)()
+local callSilentM1, fireSilentRegisterHit
+do
+    local worldService = game:GetService("Workspace")
+    local disableClasses = {ParticleEmitter=true, Trail=true, Beam=true, Fire=true, Smoke=true, Sparkles=true}
+    local function hideVfxObject(obj, hideMeshes)
+        local class = obj.ClassName
+        if disableClasses[class] then
+            pcall(function() obj.Enabled = false end)
+        elseif class == "Explosion" then
+            pcall(function() obj.Visible = false end)
+        elseif hideMeshes and (obj:IsA("BasePart") or class == "Decal" or class == "Texture") then
+            pcall(function() obj.Transparency = 1 end)
+            if obj:IsA("BasePart") then pcall(function() obj.CastShadow = false end) end
+        end
+    end
+    local function collectTracks(char)
+        local set = {}
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local anim = hum and hum:FindFirstChildOfClass("Animator") or hum
+        if anim and type(anim.GetPlayingAnimationTracks) == "function" then
+            local ok, list = pcall(anim.GetPlayingAnimationTracks, anim)
+            if ok and type(list) == "table" then
+                for _, t in ipairs(list) do set[t] = true end
+            end
+        end
+        return anim, set
+    end
+    local function stopNewTracks(anim, before)
+        if not anim or type(anim.GetPlayingAnimationTracks) ~= "function" then return end
+        local ok, list = pcall(anim.GetPlayingAnimationTracks, anim)
+        if ok and type(list) == "table" then
+            for _, t in ipairs(list) do
+                if not before[t] then pcall(t.Stop, t, 0) end
+            end
+        end
+    end
+    function callSilentM1(controller, tool, player, suppressVfx, raiseOnError)
+        local char = player and player.Character
+        local anim, beforeTracks, conns
+        if suppressVfx == true then
+            anim, beforeTracks = collectTracks(char)
+            conns = {}
+            local targets = {
+                {char, false},
+                {worldService:FindFirstChild("_WorldOrigin"), true},
+                {worldService:FindFirstChild("Effects"), true},
+            }
+            for _, entry in ipairs(targets) do
+                local container, hideMeshes = entry[1], entry[2]
+                if container then
+                    conns[#conns + 1] = container.DescendantAdded:Connect(function(obj)
+                        hideVfxObject(obj, hideMeshes)
+                    end)
+                end
+            end
+        end
+        local getIdentity = getthreadidentity or getidentity
+        local setIdentity = setthreadidentity or setidentity
+        local previous, changed
+        if type(getIdentity) == "function" and type(setIdentity) == "function" then
+            local ok, value = pcall(getIdentity)
+            if ok and type(value) == "number" and value ~= 2 then previous = value; setIdentity(2); changed = true end
+        end
+        local result = table.pack(pcall(controller.Attack, controller, tool, {UserInputType = Enum.UserInputType.MouseButton1}))
+        if changed then
+            local ok, err = pcall(setIdentity, previous)
+            if not ok then
+                if conns then for _, c in ipairs(conns) do pcall(c.Disconnect, c) end end
+                error("native-identity-restore-failed: " .. tostring(err), 0)
+            end
+        end
+        if suppressVfx == true then
+            stopNewTracks(anim, beforeTracks)
+            task.delay(0.05, function() stopNewTracks(anim, beforeTracks) end)
+            task.delay(0.18, function()
+                if conns then for _, c in ipairs(conns) do pcall(c.Disconnect, c) end end
+            end)
+        end
+        if raiseOnError and not result[1] then error(result[2], 0) end
+        if raiseOnError then return table.unpack(result, 2, result.n) end
+        return result[1], result[2]
+    end
+    function fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
+        if not regAttack or not regHit or not player or not mainPart or not mainPart.Parent then return false end
+        local thread = coroutine.create(function() end)
+        local raw = tostring(thread)
+        local hex = raw:match("0x(%x+)") or raw
+        local uid = tostring(player.UserId)
+        local token = uid:sub(2, 4) .. hex:sub(-5)
+        return pcall(function()
+            regAttack:FireServer(0)
+            regHit:FireServer(mainPart, hits or {}, token)
+        end)
+    end
+end
 local createCombo = (function()
 local createNativeGun=(function()
 local createAim=createGunAim
@@ -421,20 +516,8 @@ return function(player,state)
         if ok and type(value) == "table" then return value end
     end
     local function attack(tool)
-        local getIdentity=getthreadidentity or getidentity
-        local setIdentity=setthreadidentity or setidentity
-        local previous,changed
-        if type(getIdentity) == "function" and type(setIdentity) == "function" then
-            local ok,value=pcall(getIdentity)
-            if ok and type(value) == "number" and value ~= 2 then previous=value;setIdentity(2);changed=true end
-        end
-        local result=table.pack(pcall(controller.Attack,controller,tool,{UserInputType=Enum.UserInputType.MouseButton1}))
-        if changed then
-            local ok,err=pcall(setIdentity,previous)
-            if not ok then error("native-identity-restore-failed: "..tostring(err),0) end
-        end
-        if not result[1] then error(result[2],0) end
-        return table.unpack(result,2,result.n)
+        local cfg = type(getgenv) == "function" and getgenv().Config or nil
+        return callSilentM1(controller, tool, player, not (cfg and cfg.M1Effects == true), true)
     end
     function api:Pause()
         self.Context=nil
@@ -1006,27 +1089,11 @@ return function(players, storage, state, movement, config, makeSkillState)
         local ok,result=false,false
         local dist=(root.Position-part.Position).Magnitude
         if combatController and dist <= 18 then
-            local getIdentity,setIdentity=getthreadidentity or getidentity,setthreadidentity or setidentity
-            local previous,changed
-            if type(getIdentity) == "function" and type(setIdentity) == "function" then
-                local okId,value=pcall(getIdentity)
-                if okId and type(value) == "number" and value ~= 2 then previous=value;setIdentity(2);changed=true end
-            end
-            ok,result=pcall(combatController.Attack,combatController,tool,{UserInputType=Enum.UserInputType.MouseButton1})
-            if changed then
-                local restored,err=pcall(setIdentity,previous)
-                if not restored then error("M1 identity restore failed: "..tostring(err),0) end
-            end
+            ok,result=callSilentM1(combatController,tool,player,config.M1Effects ~= true,false)
         end
         if regAttack and regHit and (not ok or result == false or dist > 18) then
             local hitPart=enemy:FindFirstChild("Head") or part
-            local uid=tostring(player.UserId)
-            local co=tostring(coroutine.running())
-            local token=uid:sub(2,4)..(co:sub(11,15) ~= "" and co:sub(11,15) or co:sub(-5))
-            local fastOk=pcall(function()
-                regAttack:FireServer(0)
-                regHit:FireServer(hitPart,{},token)
-            end)
+            local fastOk=fireSilentRegisterHit(regAttack,regHit,player,hitPart,{})
             if fastOk then ok,result=true,true end
         end
         debug.M1Status=not ok and "M1 ERROR: "..tostring(result):sub(-70) or result == false and "M1 NATIVE WAIT" or "M1 REQUESTED"
@@ -4698,7 +4765,7 @@ function API.Start(options)
         Range = range,
         AttackPlayers = options.AttackPlayers ~= false,
         AttackMobs = options.AttackMobs ~= false,
-        Effects = options.Effects ~= false,
+        Effects = options.Effects == true,
         GetTarget = options.GetTarget,
         IsAllowedPlayer = options.IsAllowedPlayer,
         OnHit = options.OnHit,
@@ -4802,6 +4869,7 @@ return function(player,state,config,createSkill,refreshTarget,isAllowedPlayer)
             core.Start({
                 GetTarget=function() return state.Target end,
                 IsAllowedPlayer=isAllowedPlayer,
+                Effects=config.M1Effects == true,
                 OnHit=function() state.M1FruitHits=(state.M1FruitHits or 0)+1 end,
             });startedAt=os.clock()
         end
@@ -5051,14 +5119,13 @@ return function(players, storage, world, state, config, sea, movement)
     local function getMeleeTool(player)
         local char = player.Character
         local bag = player:FindFirstChildOfClass("Backpack")
-        for _, kind in ipairs({"Melee", "Sword", "Fruit"}) do
+        for _, kind in ipairs({"Melee", "Sword"}) do
             for _, container in ipairs({char, bag}) do
                 for _, tool in ipairs(container and container:GetChildren() or {}) do
                     if tool:IsA("Tool") then
                         local tip, attr = tostring(tool.ToolTip or ""), tostring(tool:GetAttribute("WeaponType") or "")
                         if (kind == "Melee" and (tip == "Melee" or tip == "Combat" or attr == "Melee"))
-                            or (kind == "Sword" and (tip == "Sword" or attr == "Sword"))
-                            or (kind == "Fruit" and (tip == "Blox Fruit" or attr == "Demon Fruit" or attr == "Blox Fruit")) then
+                            or (kind == "Sword" and (tip == "Sword" or attr == "Sword")) then
                             return tool
                         end
                     end
@@ -5251,14 +5318,7 @@ return function(players, storage, world, state, config, sea, movement)
                     local bObj = char:FindFirstChild("Busy")
                     if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
                 end
-                local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
-                local prev, changed
-                if type(getId) == "function" and type(setId) == "function" then
-                    local ok, val = pcall(getId)
-                    if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
-                end
-                nativeOk, nativeRes = pcall(combatController.Attack, combatController, tool, {UserInputType = Enum.UserInputType.MouseButton1})
-                if changed then pcall(setId, prev) end
+                nativeOk, nativeRes = callSilentM1(combatController, tool, player, config.M1Effects ~= true, false)
             end
             if not useSkillZ and targetModel and targetRoot and targetRoot.Parent then
                 if not regAttack or not regHit then
@@ -5289,13 +5349,7 @@ return function(players, storage, world, state, config, sea, movement)
                             end
                         end
                     end
-                    local uid = tostring(player.UserId)
-                    local co = tostring(coroutine.running())
-                    local token = uid:sub(2, 4) .. (co:sub(11, 15) ~= "" and co:sub(11, 15) or co:sub(-5))
-                    pcall(function()
-                        regAttack:FireServer(0)
-                        regHit:FireServer(mainPart, hits, token)
-                    end)
+                    fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
                 end
             end
         end
@@ -5384,14 +5438,7 @@ return function(players, storage, world, state, config, sea, movement)
                             end
                         end
                     end
-                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
-                    local prev, changed
-                    if type(getId) == "function" and type(setId) == "function" then
-                        local ok, val = pcall(getId)
-                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
-                    end
-                    pcall(combatController.Attack, combatController, venomTool, {UserInputType = Enum.UserInputType.MouseButton1})
-                    if changed then pcall(setId, prev) end
+                    callSilentM1(combatController, venomTool, player, config.M1Effects ~= true, false)
                     if gunAim then
                         if gunAim._nativeShot == pending then gunAim._nativeShot = nil end
                         gunAim:SetEnabled(false)
@@ -5444,37 +5491,30 @@ return function(players, storage, world, state, config, sea, movement)
                 if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
             end
         end
-        local stalled = os.clock() - auraDropAt >= 2.5
-        if regAttack and regHit and not stalled and os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.42)
-            local maxRange = tonumber(config.KillAuraRange) or 60
-            local mainPart = targetModel:FindFirstChild("Head") or targetRoot
-            local hits = {}
-            local enemies = world:FindFirstChild("Enemies")
-            if myRoot and enemies then
-                for _, npc in ipairs(enemies:GetChildren()) do
-                    if npc ~= targetModel then
-                        local nr = npc:FindFirstChild("HumanoidRootPart")
-                        local nh = npc:FindFirstChildOfClass("Humanoid")
-                        local np = npc:FindFirstChild("Head") or nr
-                        if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
-                            hits[#hits + 1] = {npc, np}
-                            if #hits >= 5 then break end
-                        end
+        local stalled = os.clock() - auraDropAt >= 1.2
+        local maxRange = tonumber(config.KillAuraRange) or 60
+        local hits = {}
+        local enemies = world:FindFirstChild("Enemies")
+        if myRoot and enemies then
+            for _, npc in ipairs(enemies:GetChildren()) do
+                if npc ~= targetModel then
+                    local nr = npc:FindFirstChild("HumanoidRootPart")
+                    local nh = npc:FindFirstChildOfClass("Humanoid")
+                    local np = npc:FindFirstChild("Head") or nr
+                    if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
+                        hits[#hits + 1] = {npc, np}
+                        if #hits >= 6 then break end
                     end
                 end
             end
-            local uid = tostring(player.UserId)
-            local co = tostring(coroutine.running())
-            local token = uid:sub(2, 4) .. (co:sub(11, 15) ~= "" and co:sub(11, 15) or co:sub(-5))
-            pcall(function()
-                regAttack:FireServer(0)
-                regHit:FireServer(mainPart, hits, token)
-            end)
-        elseif stalled and os.clock() >= nextNativeAt then
-            -- Let server attack bucket recover before resuming RegisterAttack, and try native swing if close
-            nextAttackAt = os.clock() + 1.5
-            nextNativeAt = os.clock() + 0.45
+        end
+        if regAttack and regHit and os.clock() >= nextAttackAt then
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.35)
+            local mainPart = stalled and targetRoot or (targetModel:FindFirstChild("Head") or targetRoot)
+            fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
+        end
+        if stalled and os.clock() >= nextNativeAt then
+            nextNativeAt = os.clock() + 0.42
             if myRoot and dist <= 20 then
                 if not combatController then
                     local folder = storage:FindFirstChild("Controllers")
@@ -5493,17 +5533,10 @@ return function(players, storage, world, state, config, sea, movement)
                         local bObj = char:FindFirstChild("Busy")
                         if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
                     end
-                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
-                    local prev, changed
-                    if type(getId) == "function" and type(setId) == "function" then
-                        local ok, val = pcall(getId)
-                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
-                    end
-                    pcall(combatController.Attack, combatController, melee, {UserInputType = Enum.UserInputType.MouseButton1})
-                    if changed then pcall(setId, prev) end
+                    callSilentM1(combatController, melee, player, config.M1Effects ~= true, false)
                 end
             end
-            if os.clock() - auraDropAt >= 6.5 then
+            if os.clock() - auraDropAt >= 3.5 then
                 auraDropAt = os.clock()
             end
         end
@@ -5564,11 +5597,11 @@ return function(players, storage, world, state, config, sea, movement)
             if npc ~= anchorMob and npc.Name == anchorMob.Name then
                 local r = npc:FindFirstChild("HumanoidRootPart")
                 local h = npc:FindFirstChildOfClass("Humanoid")
-                if r and h and h.Health > 0 and (r.Position - anchorRoot.Position).Magnitude <= 90 then
+                if r and h and h.Health > 0 and (r.Position - anchorRoot.Position).Magnitude <= 110 then
                     count += 1
-                    if count > 2 then break end
+                    if count > 4 then break end
                     pcall(function()
-                        if (r.Position - anchorRoot.Position).Magnitude > 6 then
+                        if (r.Position - anchorRoot.Position).Magnitude > 4 then
                             r.CanCollide = false
                             r.CFrame = anchorRoot.CFrame
                         end
@@ -5662,7 +5695,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 local m1Range = tonumber(config.KillAuraRange) or tonumber(config.M1Range) or 60
                                 if ratio > 0.45 and mobHum.Health > 5500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(3.5, 11, 3.5)
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(2, 5.5, 2)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
                                         killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum)
                                     end
