@@ -4943,7 +4943,8 @@ return function(players, storage, world, state, config, sea, movement)
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt = 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
-    local combatController, lodPart, lastLoggedStatus, regAttack, regHit, nextAnimAt = nil, nil, nil, nil, nil, 0
+    local combatController, lodPart, lastLoggedStatus, regAttack, regHit = nil, nil, nil, nil, nil
+    local auraModel, auraHp, auraDropAt, auraNeedsNative = nil, nil, 0, false
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
         state.VenomStatus = text
@@ -5242,6 +5243,67 @@ return function(players, storage, world, state, config, sea, movement)
             end)
         end
     end
+    local function killAuraTool(player, char, hum, melee, targetModel, targetRoot, targetHum)
+        if not melee or not char or not hum or hum.Health <= 0 or not targetModel or not targetRoot or not targetHum then return false end
+        if melee.Parent ~= char then
+            hum:EquipTool(melee)
+            task.wait(0.08)
+            if stopped or player.Character ~= char or melee.Parent ~= char then return false end
+        end
+        if auraModel ~= targetModel then
+            auraModel, auraHp, auraDropAt, auraNeedsNative = targetModel, targetHum.Health, os.clock(), false
+        elseif targetHum.Health < auraHp - 0.5 then
+            auraHp, auraDropAt, auraNeedsNative = targetHum.Health, os.clock(), false
+        elseif os.clock() - auraDropAt >= 3.0 then
+            auraNeedsNative = true
+        end
+        if config.KillAura == false or auraNeedsNative then
+            attackTool(player, char, hum, melee, false, targetModel, targetRoot)
+            return false
+        end
+        if not regAttack or not regHit then
+            local modules = storage:FindFirstChild("Modules")
+            local net = modules and modules:FindFirstChild("Net")
+            if net then
+                local ra, rh = net:FindFirstChild("RE/RegisterAttack"), net:FindFirstChild("RE/RegisterHit")
+                if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
+            end
+        end
+        if not regAttack or not regHit then
+            auraNeedsNative = true
+            attackTool(player, char, hum, melee, false, targetModel, targetRoot)
+            return false
+        end
+        if os.clock() >= nextAttackAt then
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.16)
+            local maxRange = tonumber(config.KillAuraRange) or 60
+            local mainPart = targetModel:FindFirstChild("Head") or targetRoot
+            local hits = {}
+            local myRoot = char:FindFirstChild("HumanoidRootPart")
+            local enemies = world:FindFirstChild("Enemies")
+            if myRoot and enemies then
+                for _, npc in ipairs(enemies:GetChildren()) do
+                    if npc ~= targetModel then
+                        local nr = npc:FindFirstChild("HumanoidRootPart")
+                        local nh = npc:FindFirstChildOfClass("Humanoid")
+                        local np = npc:FindFirstChild("Head") or nr
+                        if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
+                            hits[#hits + 1] = {npc, np}
+                            if #hits >= 5 then break end
+                        end
+                    end
+                end
+            end
+            local uid = tostring(player.UserId)
+            local co = tostring(coroutine.running())
+            local token = uid:sub(2, 4) .. (co:sub(11, 15) ~= "" and co:sub(11, 15) or co:sub(-5))
+            pcall(function()
+                regAttack:FireServer(0)
+                regHit:FireServer(mainPart, hits, token)
+            end)
+        end
+        return true
+    end
     local function findHydraBoss()
         local enemies = world:FindFirstChild("Enemies")
         for _, source in ipairs({{enemies, true}, {storage, false}}) do
@@ -5364,11 +5426,12 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomAimPart = mobRoot
                                 local melee = getMeleeTool(player)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
-                                local m1Range = tonumber(config.M1Range) or 55
+                                local m1Range = tonumber(config.KillAuraRange) or tonumber(config.M1Range) or 60
                                 if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 7.5, 0)
+                                    local hoverY = (config.KillAura ~= false and not auraNeedsNative) and 14 or 7.5
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, hoverY, 0)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
-                                        attackTool(player, char, hum, melee, false, mob, mobRoot)
+                                        killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum)
                                     end
                                 else
                                     state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 16, 0)
@@ -5399,17 +5462,18 @@ return function(players, storage, world, state, config, sea, movement)
                                 task.wait(0.3)
                             end
                         else
-                            local boss, bossRoot, _, inWs = findHydraBoss()
+                            local boss, bossRoot, bossHum, inWs = findHydraBoss()
                             if boss then
                                 clearLod()
                                 fightingBoss, bossMissingAt, checkStartAt = true, nil, nil
                                 state.VenomHop = false
-                                setStatus(inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS")
+                                setStatus(inWs and (auraNeedsNative and "FIGHT HYDRA BOSS" or "KILL AURA HYDRA") or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
-                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 8.5 or 18, 0)
-                                if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.M1Range) or 55) then
+                                local auraActive = config.KillAura ~= false and not auraNeedsNative
+                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and (auraActive and 16 or 8.5) or 18, 0)
+                                if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
                                     local melee = getMeleeTool(player)
-                                    if melee then attackTool(player, char, hum, melee, false, boss, bossRoot) end
+                                    if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum) end
                                 end
                                 task.wait(0.1)
                             elseif fightingBoss then
