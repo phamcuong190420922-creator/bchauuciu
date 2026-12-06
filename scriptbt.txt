@@ -5059,6 +5059,7 @@ return function(players, storage, world, state, config, sea, movement)
     local api, stopped, worker = {}, false, nil
     local HYDRA_BOSS_NAMES = {"Hydra Leader", "Island Empress"}
     local HYDRA_BOSS_POS = Vector3.new(5659, 602, 244)
+    local HYDRA_MOB_POS = Vector3.new(5289, 1012, 392)
     local HAUNTED_CASTLE_POS = Vector3.new(-9515, 175, 5534.050)
     local MOB_FALLBACK = {
         [1] = Vector3.new(5230, 38, 4050),
@@ -5070,7 +5071,7 @@ return function(players, storage, world, state, config, sea, movement)
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
     local combatController, lodPart, lastLoggedStatus, regAttack, regHit, gunAim, combatUtil = nil, nil, nil, nil, nil, nil, nil
     local auraModel, auraHp, auraDropAt, auraLogAt = nil, nil, 0, 0
-    local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
+    local fightingBoss, bossMissingAt, checkStartAt, hydraHoldUntil = false, nil, nil, 0
     local function setStatus(text)
         state.VenomStatus = text
         if lastLoggedStatus ~= text then
@@ -5568,10 +5569,49 @@ return function(players, storage, world, state, config, sea, movement)
             end
         end
     end
-    local function findMasteryMob(ownPos)
+    local function tryCastleHydraPortal(root)
+        if type(firetouchinterest) ~= "function" or not root then return end
+        if (root.Position - Vector3.new(-5027.03, 318.50, -3206.70)).Magnitude > 450 then return end
+        local map = world:FindFirstChild("Map")
+        local boat = map and map:FindFirstChild("Boat Castle")
+        local tp = boat and boat:FindFirstChild("MapTeleportB")
+        local hitbox = tp and tp:FindFirstChild("Hitbox")
+        if hitbox then
+            pcall(function()
+                firetouchinterest(root, hitbox, 0)
+                firetouchinterest(root, hitbox, 1)
+            end)
+        end
+    end
+    local function hasPlayerNear(pos, radius)
+        for _, p in ipairs(players:GetPlayers()) do
+            if p ~= players.LocalPlayer and p.Character then
+                local pr = p.Character:FindFirstChild("HumanoidRootPart")
+                local ph = p.Character:FindFirstChildOfClass("Humanoid")
+                if pr and ph and ph.Health > 0 and (pr.Position - pos).Magnitude <= radius then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    local function pickMasterySpot()
+        if sea ~= 3 then
+            return "DEFAULT", MOB_FALLBACK[sea] or MOB_FALLBACK[3], nil
+        end
+        if hasPlayerNear(HAUNTED_CASTLE_POS, 1800) then
+            hydraHoldUntil = os.clock() + 15
+            return "HYDRA", HYDRA_MOB_POS, 2200
+        end
+        if os.clock() < hydraHoldUntil then
+            return "HYDRA", HYDRA_MOB_POS, 2200
+        end
+        return "HAUNTED", HAUNTED_CASTLE_POS, 1200
+    end
+    local function findMasteryMob(ownPos, spotPos, spotRadius)
         local enemies = world:FindFirstChild("Enemies")
         if not enemies then return end
-        if sea == 3 and (ownPos - HAUNTED_CASTLE_POS).Magnitude > 1200 then
+        if sea == 3 and spotPos and spotRadius and (ownPos - spotPos).Magnitude > spotRadius then
             return nil, nil, nil
         end
         local best, bestRoot, bestHum, bestDist = nil, nil, nil, math.huge
@@ -5581,7 +5621,7 @@ return function(players, storage, world, state, config, sea, movement)
             if mRoot and mHum and mHum.Health > 0 and mHum.MaxHealth < 90000
                 and not npc:GetAttribute("IsBoss") and not npc.Name:find("Boss")
                 and npc.Name ~= "Hydra Leader" and npc.Name ~= "Island Empress" then
-                if sea ~= 3 or (mRoot.Position - HAUNTED_CASTLE_POS).Magnitude <= 1200 then
+                if sea ~= 3 or not spotPos or not spotRadius or (mRoot.Position - spotPos).Magnitude <= spotRadius then
                     local d = (mRoot.Position - ownPos).Magnitude
                     if d < bestDist then best, bestRoot, bestHum, bestDist = npc, mRoot, mHum, d end
                 end
@@ -5675,20 +5715,26 @@ return function(players, storage, world, state, config, sea, movement)
                                 task.wait(0.3)
                                 return
                             end
-                            local mob, mobRoot, mobHum = findMasteryMob(root.Position)
+                            local spotName, spotPos, spotRadius = pickMasterySpot()
+                            local mob, mobRoot, mobHum = findMasteryMob(root.Position, spotPos, spotRadius)
                             if not mob then
                                 if sea == 3 then
-                                    ensureLod(HAUNTED_CASTLE_POS)
-                                    local distHC = (root.Position - HAUNTED_CASTLE_POS).Magnitude
-                                    setStatus(distHC > 1200 and string.format("GO HAUNTED (%dm)", math.floor(distHC / 2000) * 2000) or string.format("WAIT MOB (%d/%d)", mastery, targetMastery))
+                                    ensureLod(spotPos)
+                                    local distSpot = (root.Position - spotPos).Magnitude
+                                    if spotName == "HYDRA" then
+                                        tryCastleHydraPortal(root)
+                                        setStatus(distSpot > spotRadius and string.format("HAUNTED BUSY -> HYDRA (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT HYDRA (%d/%d)", mastery, targetMastery))
+                                    else
+                                        setStatus(distSpot > spotRadius and string.format("GO HAUNTED (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT MOB (%d/%d)", mastery, targetMastery))
+                                    end
                                 else
                                     setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                                 end
                                 state.VenomAimPart, state.VenomAimModel = nil, nil
-                                state.VenomMoveGoal = MOB_FALLBACK[sea] or MOB_FALLBACK[3]
+                                state.VenomMoveGoal = spotPos
                             else
                                 clearLod()
-                                setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
+                                setStatus(string.format(spotName == "HYDRA" and "HYDRA MASTERY %d/%d" or "FARM MASTERY %d/%d", mastery, targetMastery))
                                 bringMobs(player, mob, mobRoot)
                                 state.VenomAimModel, state.VenomAimPart = mob, mobRoot
                                 local melee = getMeleeTool(player)
@@ -5758,18 +5804,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomMoveGoal = HYDRA_BOSS_POS + Vector3.new(0, 22, 0)
                                 local dist = (root.Position - HYDRA_BOSS_POS).Magnitude
                                 setStatus(dist <= 500 and "CHECK HYDRA BOSS" or string.format("GO TO HYDRA (%dm)", math.floor(dist / 2000) * 2000))
-                                if type(firetouchinterest) == "function" and (root.Position - Vector3.new(-5027.03, 318.50, -3206.70)).Magnitude <= 450 then
-                                    local map = world:FindFirstChild("Map")
-                                    local boat = map and map:FindFirstChild("Boat Castle")
-                                    local tp = boat and boat:FindFirstChild("MapTeleportB")
-                                    local hitbox = tp and tp:FindFirstChild("Hitbox")
-                                    if hitbox then
-                                        pcall(function()
-                                            firetouchinterest(root, hitbox, 0)
-                                            firetouchinterest(root, hitbox, 1)
-                                        end)
-                                    end
-                                end
+                                tryCastleHydraPortal(root)
                                 checkStartAt = checkStartAt or os.clock()
                                 if dist <= 450 or os.clock() - checkStartAt >= 120 then
                                     bossMissingAt = bossMissingAt or os.clock()
