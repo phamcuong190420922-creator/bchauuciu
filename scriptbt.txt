@@ -4935,10 +4935,11 @@ return function(players, storage, world, state, config, sea, movement)
     local api, stopped, worker = {}, false, nil
     local HYDRA_BOSS_NAMES = {"Hydra Leader", "Island Empress"}
     local HYDRA_BOSS_POS = Vector3.new(5659, 602, 244)
+    local HAUNTED_CASTLE_POS = Vector3.new(-9515, 175, 5534.050)
     local MOB_FALLBACK = {
         [1] = Vector3.new(5230, 38, 4050),
         [2] = Vector3.new(-2956.24, 123.40, -9981.07),
-        [3] = Vector3.new(5288.621, 1011.652, 392.429),
+        [3] = HAUNTED_CASTLE_POS,
     }
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
@@ -5375,6 +5376,9 @@ return function(players, storage, world, state, config, sea, movement)
     local function findMasteryMob(ownPos)
         local enemies = world:FindFirstChild("Enemies")
         if not enemies then return end
+        if sea == 3 and (ownPos - HAUNTED_CASTLE_POS).Magnitude > 1800 then
+            return nil, nil, nil
+        end
         local best, bestRoot, bestHum, bestDist = nil, nil, nil, math.huge
         for _, npc in ipairs(enemies:GetChildren()) do
             local mRoot = npc:FindFirstChild("HumanoidRootPart")
@@ -5382,8 +5386,10 @@ return function(players, storage, world, state, config, sea, movement)
             if mRoot and mHum and mHum.Health > 0 and mHum.MaxHealth < 90000
                 and not npc:GetAttribute("IsBoss") and not npc.Name:find("Boss")
                 and npc.Name ~= "Hydra Leader" and npc.Name ~= "Island Empress" then
-                local d = (mRoot.Position - ownPos).Magnitude
-                if d < bestDist then best, bestRoot, bestHum, bestDist = npc, mRoot, mHum, d end
+                if sea ~= 3 or (mRoot.Position - HAUNTED_CASTLE_POS).Magnitude <= 1800 then
+                    local d = (mRoot.Position - ownPos).Magnitude
+                    if d < bestDist then best, bestRoot, bestHum, bestDist = npc, mRoot, mHum, d end
+                end
             end
         end
         return best, bestRoot, bestHum
@@ -5461,9 +5467,11 @@ return function(players, storage, world, state, config, sea, movement)
                             setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                             local mob, mobRoot, mobHum = findMasteryMob(root.Position)
                             if not mob then
+                                if sea == 3 then ensureLod(HAUNTED_CASTLE_POS) end
                                 state.VenomAimPart = nil
                                 state.VenomMoveGoal = MOB_FALLBACK[sea] or MOB_FALLBACK[3]
                             else
+                                clearLod()
                                 bringMobs(player, mob, mobRoot)
                                 state.VenomAimPart = mobRoot
                                 local melee = getMeleeTool(player)
