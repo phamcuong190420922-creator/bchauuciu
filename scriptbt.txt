@@ -4916,7 +4916,7 @@ return function(players, storage, world, state, config, sea, movement)
         [2] = Vector3.new(-2956.24, 123.40, -9981.07),
         [3] = Vector3.new(5288.621, 1011.652, 392.429),
     }
-    local invCache, invCheckedAt, invError = nil, 0, false
+    local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt = 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
     local combatController, lodPart, lastLoggedStatus = nil, nil, nil
@@ -4953,7 +4953,18 @@ return function(players, storage, world, state, config, sea, movement)
     local function getToolByName(player, name)
         local char = player.Character
         local bag = player:FindFirstChildOfClass("Backpack")
-        return (char and char:FindFirstChild(name)) or (bag and bag:FindFirstChild(name))
+        local norm = name:lower():gsub("[%s%-_]+", "")
+        for _, container in ipairs({char, bag}) do
+            if container then
+                local exact = container:FindFirstChild(name)
+                if exact and exact:IsA("Tool") then return exact end
+                for _, item in ipairs(container:GetChildren()) do
+                    if item:IsA("Tool") and item.Name:lower():gsub("[%s%-_]+", "") == norm then
+                        return item
+                    end
+                end
+            end
+        end
     end
     local function getMeleeTool(player)
         local char = player.Character
@@ -4978,25 +4989,81 @@ return function(players, storage, world, state, config, sea, movement)
         local lvl = tool:FindFirstChild("Level")
         return (lvl and lvl:IsA("ValueBase") and tonumber(lvl.Value)) or tonumber(tool:GetAttribute("Level")) or 0
     end
+    local function invokeWithTimeout(comm, timeoutSec, ...)
+        local done, ok, res = false, false, nil
+        local args = table.pack(...)
+        local thread = task.spawn(function()
+            ok, res = pcall(function()
+                return comm:InvokeServer(table.unpack(args, 1, args.n))
+            end)
+            done = true
+        end)
+        local deadline = os.clock() + (timeoutSec or 3)
+        while not done and os.clock() < deadline and not stopped do
+            task.wait(0.05)
+        end
+        if not done then
+            pcall(task.cancel, thread)
+            return false, "TIMEOUT"
+        end
+        return ok, res
+    end
+    local function tableHasVenomBow(tbl)
+        if type(tbl) ~= "table" then return false end
+        for k, item in pairs(tbl) do
+            if (type(k) == "string" and k:lower():gsub("[%s%-_]+", "") == "venombow")
+                or (type(item) == "string" and item:lower():gsub("[%s%-_]+", "") == "venombow")
+                or (type(item) == "table" and type(item.Name) == "string" and item.Name:lower():gsub("[%s%-_]+", "") == "venombow") then
+                return true
+            end
+        end
+        return false
+    end
     local function hasVenomBow(player)
+        if not toolsLogged then
+            toolsLogged = true
+            local names = {}
+            for _, c in ipairs({player.Character, player:FindFirstChildOfClass("Backpack")}) do
+                for _, it in ipairs(c and c:GetChildren() or {}) do
+                    if it:IsA("Tool") then names[#names + 1] = it.Name end
+                end
+            end
+            pcall(print, "[CuongDZ Venom] Tools:", #names > 0 and table.concat(names, ", ") or "(none)")
+        end
         local tool = getToolByName(player, "Venom Bow")
         if tool then return true, tool end
+        if invUnavailable then return false, nil end
         if os.clock() - invCheckedAt >= 2 or (invError and os.clock() - invCheckedAt >= 1.5) then
             local comm = getCommF()
             if not comm then invError = true; return nil, nil end
-            local ok, list = pcall(function() return comm:InvokeServer("getInventory") end)
+            invAttempts += 1
+            local ok, list = invokeWithTimeout(comm, 3, "getInventory")
             invCheckedAt = os.clock()
+            pcall(print, "[CuongDZ Venom] getInventory:", ok, type(list), (not ok or type(list) ~= "table") and tostring(list) or "")
             if ok and type(list) == "table" then
                 invCache, invError = list, false
             else
-                invError = true
-                return nil, nil
+                local ok2, list2 = invokeWithTimeout(comm, 3, "getInventoryWeapons")
+                pcall(print, "[CuongDZ Venom] getInventoryWeapons:", ok2, type(list2), (not ok2 or type(list2) ~= "table") and tostring(list2) or "")
+                if ok2 and type(list2) == "table" then
+                    invCache, invError = list2, false
+                else
+                    invokeWithTimeout(comm, 2.5, "LoadItem", "Venom Bow")
+                    task.wait(0.35)
+                    local loadedTool = getToolByName(player, "Venom Bow")
+                    if loadedTool then return true, loadedTool end
+                    invError = true
+                    if invAttempts >= 2 then
+                        invUnavailable = true
+                        pcall(print, "[CuongDZ Venom] Inventory unavailable -> assume not owned, checking Hydra Boss")
+                        return false, nil
+                    end
+                    return nil, nil
+                end
             end
         end
         if type(invCache) == "table" then
-            for _, item in pairs(invCache) do
-                if type(item) == "table" and item.Name == "Venom Bow" then return true, nil end
-            end
+            if tableHasVenomBow(invCache) then return true, nil end
             return false, nil
         end
         return nil, nil
@@ -5278,7 +5345,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomMoveGoal, state.VenomAimPart = nil, nil
                                 setStatus("CHECK DROP...")
                                 task.wait(1.5)
-                                invCache, invCheckedAt = nil, 0
+                                invCache, invCheckedAt, invError, invAttempts, invUnavailable = nil, 0, false, 0, false
                                 local gotBow = hasVenomBow(player)
                                 if gotBow == false then
                                     setStatus("NO DROP -> HOP")
