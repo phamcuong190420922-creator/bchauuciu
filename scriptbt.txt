@@ -5060,18 +5060,17 @@ return function(players, storage, world, state, config, sea, movement)
     local HYDRA_BOSS_NAMES = {"Hydra Leader", "Island Empress"}
     local HYDRA_BOSS_POS = Vector3.new(5659, 602, 244)
     local HYDRA_MOB_POS = Vector3.new(5289, 1012, 392)
-    local HAUNTED_CASTLE_POS = Vector3.new(-9515, 175, 5534.050)
     local MOB_FALLBACK = {
         [1] = Vector3.new(5230, 38, 4050),
         [2] = Vector3.new(-2956.24, 123.40, -9981.07),
-        [3] = HAUNTED_CASTLE_POS,
+        [3] = HYDRA_MOB_POS,
     }
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
     local combatController, lodPart, lastLoggedStatus, regAttack, regHit, gunAim, combatUtil = nil, nil, nil, nil, nil, nil, nil
     local auraModel, auraHp, auraDropAt, auraLogAt = nil, nil, 0, 0
-    local fightingBoss, bossMissingAt, checkStartAt, hydraHoldUntil = false, nil, nil, 0
+    local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
         state.VenomStatus = text
         if lastLoggedStatus ~= text then
@@ -5462,7 +5461,13 @@ return function(players, storage, world, state, config, sea, movement)
             end
         end
     end
-    local function killAuraTool(player, char, hum, melee, targetModel, targetRoot, targetHum)
+    local function behindGoal(targetRoot, backDist, upDist)
+        local lv = targetRoot.CFrame.LookVector
+        local fwd = Vector3.new(lv.X, 0, lv.Z)
+        fwd = fwd.Magnitude > 0.01 and fwd.Unit or Vector3.new(0, 0, 1)
+        return targetRoot.Position - fwd * backDist + Vector3.new(0, upDist, 0)
+    end
+    local function killAuraTool(player, char, hum, melee, targetModel, targetRoot, targetHum, allowSkills)
         if not melee or not char or not hum or hum.Health <= 0 or not targetModel or not targetRoot or not targetHum then return false end
         if melee.Parent ~= char then
             hum:EquipTool(melee)
@@ -5492,52 +5497,61 @@ return function(players, storage, world, state, config, sea, movement)
                 if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
             end
         end
-        local stalled = os.clock() - auraDropAt >= 1.2
-        local maxRange = tonumber(config.KillAuraRange) or 60
-        local hits = {}
-        local enemies = world:FindFirstChild("Enemies")
-        if myRoot and enemies then
-            for _, npc in ipairs(enemies:GetChildren()) do
-                if npc ~= targetModel then
-                    local nr = npc:FindFirstChild("HumanoidRootPart")
-                    local nh = npc:FindFirstChildOfClass("Humanoid")
-                    local np = npc:FindFirstChild("Head") or nr
-                    if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
-                        hits[#hits + 1] = {npc, np}
-                        if #hits >= 6 then break end
+        if not combatController then
+            local folder = storage:FindFirstChild("Controllers")
+            local mod = folder and folder:FindFirstChild("CombatController")
+            if mod then
+                local ok, ctrl = pcall(require, mod)
+                if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+            end
+        end
+        local stalledSec = os.clock() - auraDropAt
+        local nativeOk, nativeRes = false, false
+        if combatController and myRoot and dist <= 16 and os.clock() >= nextNativeAt then
+            nextNativeAt = os.clock() + 0.18
+            local holding = melee:FindFirstChild("Holding")
+            local stunObj = char:FindFirstChild("Stun")
+            local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
+            if (not holding or not holding.Value) and stunVal <= 0 then
+                if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
+                local bObj = char:FindFirstChild("Busy")
+                if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
+            end
+            nativeOk, nativeRes = callSilentM1(combatController, melee, player, config.M1Effects ~= true, false)
+        end
+        if regAttack and regHit and (dist > 14 or not nativeOk or nativeRes == false) and stalledSec < 1.8 and os.clock() >= nextAttackAt then
+            -- Slow cadence + bucket cooldown prevents Blox Fruits 20k/50k RegisterHit lockouts
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.9)
+            local maxRange = tonumber(config.KillAuraRange) or 60
+            local mainPart = targetRoot
+            local hits = {}
+            local enemies = world:FindFirstChild("Enemies")
+            if myRoot and enemies then
+                for _, npc in ipairs(enemies:GetChildren()) do
+                    if npc ~= targetModel then
+                        local nr = npc:FindFirstChild("HumanoidRootPart")
+                        local nh = npc:FindFirstChildOfClass("Humanoid")
+                        if nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
+                            hits[#hits + 1] = {npc, nr}
+                            if #hits >= 6 then break end
+                        end
                     end
                 end
             end
-        end
-        if regAttack and regHit and os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.35)
-            local mainPart = stalled and targetRoot or (targetModel:FindFirstChild("Head") or targetRoot)
             fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
-        end
-        if stalled and os.clock() >= nextNativeAt then
-            nextNativeAt = os.clock() + 0.42
-            if myRoot and dist <= 20 then
-                if not combatController then
-                    local folder = storage:FindFirstChild("Controllers")
-                    local mod = folder and folder:FindFirstChild("CombatController")
-                    if mod then
-                        local ok, ctrl = pcall(require, mod)
-                        if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
-                    end
-                end
-                if combatController then
-                    local holding = melee:FindFirstChild("Holding")
-                    local stunObj = char:FindFirstChild("Stun")
-                    local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
-                    if (not holding or not holding.Value) and stunVal <= 0 then
-                        if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
-                        local bObj = char:FindFirstChild("Busy")
-                        if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
-                    end
-                    callSilentM1(combatController, melee, player, config.M1Effects ~= true, false)
-                end
+        elseif stalledSec >= 1.8 then
+            nextAttackAt = math.max(nextAttackAt, os.clock() + 2.5)
+            if allowSkills and inputOk and dist <= 20 and os.clock() >= nextSkillAt then
+                nextSkillAt = os.clock() + 0.75
+                local keys = {Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C}
+                local keyToPress = keys[(math.floor(os.clock()) % #keys) + 1]
+                pcall(function()
+                    input:SendKeyEvent(true, keyToPress, false, game)
+                    task.wait(0.06)
+                    input:SendKeyEvent(false, keyToPress, false, game)
+                end)
             end
-            if os.clock() - auraDropAt >= 3.5 then
+            if stalledSec >= 4.5 then
                 auraDropAt = os.clock()
             end
         end
@@ -5583,30 +5597,11 @@ return function(players, storage, world, state, config, sea, movement)
             end)
         end
     end
-    local function hasPlayerNear(pos, radius)
-        for _, p in ipairs(players:GetPlayers()) do
-            if p ~= players.LocalPlayer and p.Character then
-                local pr = p.Character:FindFirstChild("HumanoidRootPart")
-                local ph = p.Character:FindFirstChildOfClass("Humanoid")
-                if pr and ph and ph.Health > 0 and (pr.Position - pos).Magnitude <= radius then
-                    return true
-                end
-            end
-        end
-        return false
-    end
     local function pickMasterySpot()
         if sea ~= 3 then
-            return "DEFAULT", MOB_FALLBACK[sea] or MOB_FALLBACK[3], nil
+            return "DEFAULT", MOB_FALLBACK[sea] or HYDRA_MOB_POS, nil
         end
-        if hasPlayerNear(HAUNTED_CASTLE_POS, 1800) then
-            hydraHoldUntil = os.clock() + 15
-            return "HYDRA", HYDRA_MOB_POS, 2200
-        end
-        if os.clock() < hydraHoldUntil then
-            return "HYDRA", HYDRA_MOB_POS, 2200
-        end
-        return "HAUNTED", HAUNTED_CASTLE_POS, 1200
+        return "HYDRA", HYDRA_MOB_POS, 2200
     end
     local function findMasteryMob(ownPos, spotPos, spotRadius)
         local enemies = world:FindFirstChild("Enemies")
@@ -5706,7 +5701,7 @@ return function(players, storage, world, state, config, sea, movement)
                             local lvl = lvlObj and tonumber(lvlObj.Value) or 0
                             if sea ~= 3 and lvl >= 1500 then
                                 state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
-                                setStatus("TRAVEL SEA 3 (HAUNTED)")
+                                setStatus("TRAVEL SEA 3 (HYDRA)")
                                 if os.clock() >= nextTravelAt then
                                     nextTravelAt = os.clock() + 3
                                     local comm = getCommF()
@@ -5720,13 +5715,9 @@ return function(players, storage, world, state, config, sea, movement)
                             if not mob then
                                 if sea == 3 then
                                     ensureLod(spotPos)
+                                    tryCastleHydraPortal(root)
                                     local distSpot = (root.Position - spotPos).Magnitude
-                                    if spotName == "HYDRA" then
-                                        tryCastleHydraPortal(root)
-                                        setStatus(distSpot > spotRadius and string.format("HAUNTED BUSY -> HYDRA (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT HYDRA (%d/%d)", mastery, targetMastery))
-                                    else
-                                        setStatus(distSpot > spotRadius and string.format("GO HAUNTED (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT MOB (%d/%d)", mastery, targetMastery))
-                                    end
+                                    setStatus(distSpot > spotRadius and string.format("GO HYDRA (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT HYDRA (%d/%d)", mastery, targetMastery))
                                 else
                                     setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                                 end
@@ -5741,9 +5732,9 @@ return function(players, storage, world, state, config, sea, movement)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 local m1Range = tonumber(config.KillAuraRange) or tonumber(config.M1Range) or 60
                                 if ratio > 0.45 and mobHum.Health > 5500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(2, 5.5, 2)
+                                    state.VenomMoveGoal = behindGoal(mobRoot, 4, 1.5)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
-                                        killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum)
+                                        killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum, false)
                                     end
                                 else
                                     state.VenomMoveGoal = mobRoot.Position + Vector3.new(4, 15, 4)
@@ -5780,11 +5771,11 @@ return function(players, storage, world, state, config, sea, movement)
                                 fightingBoss, bossMissingAt, checkStartAt = true, nil, nil
                                 state.VenomHop = false
                                 setStatus(inWs and "KILL AURA HYDRA" or "GO TO HYDRA BOSS")
-                                state.VenomAimPart = bossRoot
-                                state.VenomMoveGoal = bossRoot.Position + (inWs and Vector3.new(3.5, 9, 3.5) or Vector3.new(0, 18, 0))
+                                state.VenomAimModel, state.VenomAimPart = boss, bossRoot
+                                state.VenomMoveGoal = inWs and behindGoal(bossRoot, 4.5, 1.5) or (bossRoot.Position + Vector3.new(0, 18, 0))
                                 if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
                                     local melee = getMeleeTool(player)
-                                    if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum) end
+                                    if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum, true) end
                                 end
                                 task.wait(0.1)
                             elseif fightingBoss then
