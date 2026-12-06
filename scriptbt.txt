@@ -443,11 +443,11 @@ do
             end
         end
     end
-    function callSilentM1(controller, tool, player, suppressVfx, raiseOnError)
+    function callSilentM1(controller, tool, player, suppressVfx, raiseOnError, keepAnim)
         local char = player and player.Character
         local anim, beforeTracks, conns
         if suppressVfx == true then
-            anim, beforeTracks = collectTracks(char)
+            if not keepAnim then anim, beforeTracks = collectTracks(char) end
             conns = {}
             local targets = {
                 {char, false},
@@ -479,8 +479,10 @@ do
             end
         end
         if suppressVfx == true then
-            suppressNewTracks(anim, beforeTracks)
-            task.delay(0.05, function() suppressNewTracks(anim, beforeTracks) end)
+            if not keepAnim then
+                suppressNewTracks(anim, beforeTracks)
+                task.delay(0.05, function() suppressNewTracks(anim, beforeTracks) end)
+            end
             task.delay(0.18, function()
                 if conns then for _, c in ipairs(conns) do pcall(c.Disconnect, c) end end
             end)
@@ -5166,13 +5168,32 @@ return function(players, storage, world, state, config, sea, movement)
         end
         return ok, res
     end
-    local function tableHasVenomBow(tbl)
+    local function isVenomNorm(norm)
+        return norm == "venombow" or norm == "serpentbow"
+    end
+    local function findVenomTool(player)
+        return getToolByName(player, "Venom Bow") or getToolByName(player, "Serpent Bow")
+    end
+    local function loadVenomTool(comm, player)
+        if not comm then return findVenomTool(player) end
+        for _, args in ipairs({{"LoadItem", "Venom Bow"}, {"LoadItem", "Venom Bow", "Gun"}, {"LoadItem", "Serpent Bow"}}) do
+            invokeWithTimeout(comm, 2.5, table.unpack(args))
+            task.wait(0.15)
+            local found = findVenomTool(player)
+            if found then return found end
+        end
+    end
+    local function tableHasVenomBow(tbl, seen)
         if type(tbl) ~= "table" then return false end
+        seen = seen or {}
+        if seen[tbl] then return false end
+        seen[tbl] = true
         for k, item in pairs(tbl) do
-            if (type(k) == "string" and k:lower():gsub("[%s%-_]+", "") == "venombow")
-                or (type(item) == "string" and item:lower():gsub("[%s%-_]+", "") == "venombow")
-                or (type(item) == "table" and type(item.Name) == "string" and item.Name:lower():gsub("[%s%-_]+", "") == "venombow") then
-                return true
+            if type(k) == "string" and isVenomNorm(k:lower():gsub("[%s%-_]+", "")) then return true end
+            if type(item) == "string" and isVenomNorm(item:lower():gsub("[%s%-_]+", "")) then return true end
+            if type(item) == "table" then
+                if type(item.Name) == "string" and isVenomNorm(item.Name:lower():gsub("[%s%-_]+", "")) then return true end
+                if tableHasVenomBow(item, seen) then return true end
             end
         end
         return false
@@ -5188,10 +5209,10 @@ return function(players, storage, world, state, config, sea, movement)
             end
             pcall(print, "[CuongDZ Venom] Tools:", #names > 0 and table.concat(names, ", ") or "(none)")
         end
-        local tool = getToolByName(player, "Venom Bow")
+        local tool = findVenomTool(player)
         if tool then return true, tool end
-        if invUnavailable then return false, nil end
-        if os.clock() - invCheckedAt >= 2 or (invError and os.clock() - invCheckedAt >= 1.5) then
+        local retryCooldown = invUnavailable and 10 or (invError and 1.5 or 2)
+        if os.clock() - invCheckedAt >= retryCooldown then
             local comm = getCommF()
             if not comm then invError = true; return nil, nil end
             invAttempts += 1
@@ -5199,21 +5220,19 @@ return function(players, storage, world, state, config, sea, movement)
             invCheckedAt = os.clock()
             pcall(print, "[CuongDZ Venom] getInventory:", ok, type(list), (not ok or type(list) ~= "table") and tostring(list) or "")
             if ok and type(list) == "table" then
-                invCache, invError = list, false
+                invCache, invError, invUnavailable = list, false, false
             else
                 local ok2, list2 = invokeWithTimeout(comm, 3, "getInventoryWeapons")
                 pcall(print, "[CuongDZ Venom] getInventoryWeapons:", ok2, type(list2), (not ok2 or type(list2) ~= "table") and tostring(list2) or "")
                 if ok2 and type(list2) == "table" then
-                    invCache, invError = list2, false
+                    invCache, invError, invUnavailable = list2, false, false
                 else
-                    invokeWithTimeout(comm, 2.5, "LoadItem", "Venom Bow")
-                    task.wait(0.35)
-                    local loadedTool = getToolByName(player, "Venom Bow")
+                    local loadedTool = loadVenomTool(comm, player)
                     if loadedTool then return true, loadedTool end
                     invError = true
                     if invAttempts >= 2 then
                         invUnavailable = true
-                        pcall(print, "[CuongDZ Venom] Inventory unavailable -> assume not owned, checking Hydra Boss")
+                        pcall(print, "[CuongDZ Venom] Inventory unavailable -> temporary Hydra Boss fallback (will recheck)")
                         return false, nil
                     end
                     return nil, nil
@@ -5224,6 +5243,7 @@ return function(players, storage, world, state, config, sea, movement)
             if tableHasVenomBow(invCache) then return true, nil end
             return false, nil
         end
+        if invUnavailable then return false, nil end
         return nil, nil
     end
     local function readStat(stats, name)
@@ -5385,7 +5405,8 @@ return function(players, storage, world, state, config, sea, movement)
         if not venomTool or not char or not hum or hum.Health <= 0 or not targetRoot or not targetRoot.Parent then return end
         if venomTool.Parent ~= char then
             hum:EquipTool(venomTool)
-            task.wait(0.08)
+            local equipDeadline = os.clock() + 0.4
+            repeat task.wait(0.03) until stopped or player.Character ~= char or venomTool.Parent == char or os.clock() >= equipDeadline
             if stopped or player.Character ~= char or venomTool.Parent ~= char then return end
         end
         local myRoot = char:FindFirstChild("HumanoidRootPart")
@@ -5447,7 +5468,7 @@ return function(players, storage, world, state, config, sea, movement)
                             end
                         end
                     end
-                    callSilentM1(combatController, venomTool, player, config.M1Effects ~= true, false)
+                    callSilentM1(combatController, venomTool, player, config.M1Effects ~= true, false, true)
                     if gunAim then
                         if gunAim._nativeShot == pending then gunAim._nativeShot = nil end
                         gunAim:SetEnabled(false)
@@ -5485,8 +5506,9 @@ return function(players, storage, world, state, config, sea, movement)
         end
         local myRoot = char:FindFirstChild("HumanoidRootPart")
         local dist = myRoot and (myRoot.Position - targetRoot.Position).Magnitude or 999
-        if auraModel ~= targetModel then
-            auraModel, auraHp, auraDropAt, auraLogAt = targetModel, targetHum.Health, os.clock(), os.clock()
+        if auraModel ~= targetModel or dist > 45 then
+            auraModel, auraHp, auraDropAt = targetModel, targetHum.Health, os.clock()
+            if auraLogAt == 0 then auraLogAt = os.clock() end
         elseif targetHum.Health < auraHp - 0.5 then
             auraHp, auraDropAt = targetHum.Health, os.clock()
         end
@@ -5515,19 +5537,6 @@ return function(players, storage, world, state, config, sea, movement)
             end
         end
         local stalledSec = os.clock() - auraDropAt
-        local nativeOk, nativeRes = false, false
-        if combatController and myRoot and dist <= 18 and os.clock() >= nextNativeAt then
-            nextNativeAt = os.clock() + (allowSkills and 0.08 or 0.16)
-            local holding = melee:FindFirstChild("Holding")
-            local stunObj = char:FindFirstChild("Stun")
-            local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
-            if (not holding or not holding.Value) and stunVal <= 0 then
-                if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
-                local bObj = char:FindFirstChild("Busy")
-                if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
-            end
-            nativeOk, nativeRes = callSilentM1(combatController, melee, player, config.M1Effects ~= true, false)
-        end
         if allowSkills and inputOk and dist <= 22 and os.clock() >= nextSkillAt then
             nextSkillAt = os.clock() + 0.45
             local keys = {Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C}
@@ -5538,13 +5547,13 @@ return function(players, storage, world, state, config, sea, movement)
                 input:SendKeyEvent(false, keyToPress, false, game)
             end)
         end
-        if regAttack and regHit and stalledSec < 1.8 and os.clock() >= auraPauseUntil and os.clock() >= nextAttackAt then
+        if regAttack and regHit and stalledSec < 2.0 and os.clock() >= auraPauseUntil and os.clock() >= nextAttackAt then
             auraComboHits += 1
             if auraComboHits >= 3 then
                 auraComboHits = 0
                 auraPauseUntil = os.clock() + 0.85
             end
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.42)
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.38)
             local maxRange = tonumber(config.KillAuraRange) or 60
             local mainPart = targetModel:FindFirstChild("Head") or targetRoot
             local hits = {}
@@ -5563,10 +5572,24 @@ return function(players, storage, world, state, config, sea, movement)
                 end
             end
             fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
-        elseif stalledSec >= 1.8 then
+        elseif stalledSec >= 2.0 then
             auraComboHits = 0
             auraPauseUntil = math.max(auraPauseUntil, os.clock() + 2.2)
-            if stalledSec >= 4.0 then
+            if myRoot and dist <= 18 and os.clock() >= nextNativeAt then
+                nextNativeAt = os.clock() + 0.32
+                if combatController then
+                    local holding = melee:FindFirstChild("Holding")
+                    local stunObj = char:FindFirstChild("Stun")
+                    local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
+                    if (not holding or not holding.Value) and stunVal <= 0 then
+                        if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
+                        local bObj = char:FindFirstChild("Busy")
+                        if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
+                    end
+                    callSilentM1(combatController, melee, player, config.M1Effects ~= true, false, true)
+                end
+            end
+            if stalledSec >= 4.2 then
                 auraDropAt = os.clock()
             end
         end
@@ -5757,11 +5780,13 @@ return function(players, storage, world, state, config, sea, movement)
                             state.VenomMoveGoal, state.VenomAimPart = nil, nil
                             if os.clock() >= nextLoadAt then
                                 nextLoadAt = os.clock() + 1.2
-                                local comm = getCommF()
-                                if comm then pcall(function() comm:InvokeServer("LoadItem", "Venom Bow") end) end
+                                loadVenomTool(getCommF(), player)
                             end
                             task.wait(0.2)
                         else
+                            if venomTool.Parent ~= char then
+                                hum:EquipTool(venomTool)
+                            end
                             ensureStats(player)
                             local targetMastery = tonumber(config.VenomTargetMastery) or 250
                             local mastery = getMastery(venomTool)
@@ -6710,7 +6735,7 @@ local __hasUrl = (__cfg and (type(__cfg.ScriptURL) == "string" and __cfg.ScriptU
     or (type(__env.AutoBountyHopUrl) == "string" and __env.AutoBountyHopUrl:match("^https?://"))
     or (__cfg and type(__cfg.ScriptFile) == "string" and __cfg.ScriptFile ~= "")
     or (type(__env.AutoBountyHopFile) == "string" and __env.AutoBountyHopFile ~= "")
-if not __hasUrl and (type(__env.AutoBountyHopSource) ~= "string" or __env.AutoBountyHopSource == "") then
+if not __hasUrl then
     __env.AutoBountyHopSource = __SRC
 end
 local __loader = loadstring or load
