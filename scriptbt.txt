@@ -5149,7 +5149,8 @@ return function(players, storage, world, state, config, sea, movement)
             if stopped or player.Character ~= char or tool.Parent ~= char then return end
         end
         if os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + 3
+            local delaySec = tonumber(config.PvEM1Delay) or (useSkillZ and 0.65 or 0.45)
+            nextAttackAt = os.clock() + delaySec
             if not combatController then
                 local folder = storage:FindFirstChild("Controllers")
                 local mod = folder and folder:FindFirstChild("CombatController")
@@ -5191,6 +5192,16 @@ return function(players, storage, world, state, config, sea, movement)
                         return model, bRoot, bHum, inWs
                     end
                 end
+                for _, model in ipairs(container:GetChildren()) do
+                    local lower = model.Name:lower()
+                    if lower:find("hydra leader", 1, true) or lower:find("island empress", 1, true) then
+                        local bRoot = model:FindFirstChild("HumanoidRootPart")
+                        local bHum = model:FindFirstChildOfClass("Humanoid")
+                        if bRoot and bHum and bHum.Health > 0 then
+                            return model, bRoot, bHum, inWs
+                        end
+                    end
+                end
             end
         end
     end
@@ -5213,17 +5224,14 @@ return function(players, storage, world, state, config, sea, movement)
     local function bringMobs(player, anchorMob, anchorRoot)
         local enemies = world:FindFirstChild("Enemies")
         if not enemies or not anchorRoot then return end
-        pcall(function()
-            if type(sethiddenproperty) == "function" then sethiddenproperty(player, "SimulationRadius", math.huge) end
-        end)
         local count = 0
         for _, npc in ipairs(enemies:GetChildren()) do
             if npc ~= anchorMob and npc.Name == anchorMob.Name then
                 local r = npc:FindFirstChild("HumanoidRootPart")
                 local h = npc:FindFirstChildOfClass("Humanoid")
-                if r and h and h.Health > 0 and (r.Position - anchorRoot.Position).Magnitude <= 160 then
+                if r and h and h.Health > 0 and (r.Position - anchorRoot.Position).Magnitude <= 90 then
                     count += 1
-                    if count > 4 then break end
+                    if count > 2 then break end
                     pcall(function()
                         if (r.Position - anchorRoot.Position).Magnitude > 6 then
                             r.CanCollide = false
@@ -5294,8 +5302,8 @@ return function(players, storage, world, state, config, sea, movement)
                                 local melee = getMeleeTool(player)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 10, 0)
-                                    if (root.Position - state.VenomMoveGoal).Magnitude <= 25 then
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 8, 0)
+                                    if (root.Position - state.VenomMoveGoal).Magnitude <= 22 then
                                         attackTool(player, char, hum, melee, false)
                                     end
                                 else
@@ -5334,8 +5342,8 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomHop = false
                                 setStatus(inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
-                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 12 or 20, 0)
-                                if inWs and (root.Position - bossRoot.Position).Magnitude <= 45 then
+                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 9 or 18, 0)
+                                if inWs and (root.Position - bossRoot.Position).Magnitude <= 35 then
                                     local melee = getMeleeTool(player)
                                     if melee then attackTool(player, char, hum, melee, false) end
                                 end
@@ -5355,14 +5363,29 @@ return function(players, storage, world, state, config, sea, movement)
                                 ensureLod(HYDRA_BOSS_POS)
                                 state.VenomAimPart = nil
                                 state.VenomMoveGoal = HYDRA_BOSS_POS + Vector3.new(0, 22, 0)
-                                setStatus("CHECK HYDRA BOSS")
+                                local dist = (root.Position - HYDRA_BOSS_POS).Magnitude
+                                setStatus(dist <= 500 and "CHECK HYDRA BOSS" or string.format("GO TO HYDRA (%dm)", math.floor(dist / 2000) * 2000))
+                                if type(firetouchinterest) == "function" and (root.Position - Vector3.new(-5027.03, 318.50, -3206.70)).Magnitude <= 450 then
+                                    local map = world:FindFirstChild("Map")
+                                    local boat = map and map:FindFirstChild("Boat Castle")
+                                    local tp = boat and boat:FindFirstChild("MapTeleportB")
+                                    local hitbox = tp and tp:FindFirstChild("Hitbox")
+                                    if hitbox then
+                                        pcall(function()
+                                            firetouchinterest(root, hitbox, 0)
+                                            firetouchinterest(root, hitbox, 1)
+                                        end)
+                                    end
+                                end
                                 checkStartAt = checkStartAt or os.clock()
-                                if (root.Position - HYDRA_BOSS_POS).Magnitude <= 350 or os.clock() - checkStartAt >= 12 then
+                                if dist <= 450 or os.clock() - checkStartAt >= 120 then
                                     bossMissingAt = bossMissingAt or os.clock()
-                                    if os.clock() - bossMissingAt >= 2 then
+                                    if os.clock() - bossMissingAt >= 2.5 then
                                         setStatus("NO HYDRA -> HOP")
                                         state.VenomHop = true
                                     end
+                                else
+                                    bossMissingAt = nil
                                 end
                                 task.wait(0.15)
                             end
@@ -5384,6 +5407,83 @@ return function(players, storage, world, state, config, sea, movement)
         worker = nil
         clearLod()
         state.VenomMoveGoal, state.VenomAimPart, state.VenomHop = nil, nil, false
+    end
+    return api
+end
+end)()
+local createFruitAuto = (function()
+return function(players, storage, state, config)
+    local api, stopped, busy = {}, false, false
+    local nextGachaAt, nextStoreAt = 0, 0
+    local failedStore = setmetatable({}, {__mode = "k"})
+    local function getCommF()
+        local remotes = storage:FindFirstChild("Remotes")
+        local comm = remotes and remotes:FindFirstChild("CommF_")
+        return comm and comm:IsA("RemoteFunction") and comm or nil
+    end
+    local function isPhysicalFruit(tool)
+        if not tool or not tool:IsA("Tool") then return false end
+        if tool.ToolTip == "Blox Fruit" then return false end
+        return tool:GetAttribute("OriginalName") ~= nil or tool.Name:find("Fruit", 1, true) ~= nil
+    end
+    local function storeFruits(player, comm)
+        if config.AutoStoreFruit == false or not comm then return end
+        local char = player.Character
+        local bag = player:FindFirstChildOfClass("Backpack")
+        for _, container in ipairs({char, bag}) do
+            for _, item in ipairs(container and container:GetChildren() or {}) do
+                if isPhysicalFruit(item) then
+                    local untilAt = failedStore[item]
+                    if not untilAt or os.clock() >= untilAt then
+                        local orig = item:GetAttribute("OriginalName") or item.Name
+                        local ok, res = pcall(function() return comm:InvokeServer("StoreFruit", orig, item) end)
+                        if ok and (res == true or not item.Parent) then
+                            state.FruitStatus = "STORED: " .. tostring(orig)
+                            pcall(print, "[CuongDZ Fruit]", state.FruitStatus)
+                        else
+                            failedStore[item] = os.clock() + 45
+                        end
+                    end
+                end
+            end
+        end
+    end
+    function api:Update()
+        if stopped or busy or not state.Ready or state.HopBusy or state.HopEscape
+            or state.Casting or state.NativeSkillMotion or state.TravelBusy then return end
+        local player = players.LocalPlayer
+        if not player then return end
+        local now = os.clock()
+        local needGacha = config.AutoRandomFruit ~= false and now >= nextGachaAt
+        local needStore = config.AutoStoreFruit ~= false and now >= nextStoreAt
+        if not needGacha and not needStore then return end
+        local comm = getCommF()
+        if not comm then return end
+        busy = true
+        task.defer(function()
+            pcall(function()
+                if not stopped and state.Ready then
+                    if needGacha then
+                        nextGachaAt = os.clock() + 15
+                        local ok, res = pcall(function() return comm:InvokeServer("Cousin", "Buy") end)
+                        if ok and res then
+                            state.FruitStatus = "RANDOM: " .. tostring(res)
+                            pcall(print, "[CuongDZ Fruit]", state.FruitStatus)
+                        end
+                        task.wait(0.35)
+                        storeFruits(player, comm)
+                        nextStoreAt = os.clock() + 2
+                    elseif needStore then
+                        nextStoreAt = os.clock() + 2
+                        storeFruits(player, comm)
+                    end
+                end
+            end)
+            busy = false
+        end)
+    end
+    function api:Stop()
+        stopped = true
     end
     return api
 end
@@ -5429,6 +5529,7 @@ return function(team, config, createCombo, makeSkillState)
     local webhook=createWebhook(Players.LocalPlayer,api,config,routing.Sea)
     local movement = createMovement(game:GetService("RunService"), Workspace, Players, api, validTarget, routing, targetPosition, getSkillState, config)
     local venomSetup = createVenomSetup(Players, ReplicatedStorage, Workspace, api, config, routing.Sea, movement)
+    local fruitAuto = createFruitAuto(Players, ReplicatedStorage, api, config)
     venomSetup:Start()
     local aim = createAim(ReplicatedStorage, Workspace, api, movement)
     local attack=createAttackMode(Players.LocalPlayer,api,config,function()
@@ -5528,6 +5629,7 @@ return function(team, config, createCombo, makeSkillState)
         self.Target = nil
         self.Dodge:Stop()
         venomSetup:Stop()
+        fruitAuto:Stop()
         attack:Stop();water:Reset()
         v4:Stop()
         v3:Stop()
@@ -5590,6 +5692,7 @@ return function(team, config, createCombo, makeSkillState)
                 fixLag:Start()
                 api.Trace("Main","HAKI UPDATE");haki:Update(player)
                 api.Trace("Main","AIM UPDATE");aim:Update(player)
+                fruitAuto:Update()
                 if not api.VenomBusy then
                     api.Trace("Main","V3 UPDATE")
                     v3:Update()
