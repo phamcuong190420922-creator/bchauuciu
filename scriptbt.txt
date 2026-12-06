@@ -930,7 +930,7 @@ return function(players, storage, state, movement, config, makeSkillState)
             end
         end
         if not tool or tool.Enabled == false then return end
-        local m1Delay=tonumber(config.M1Delay) or 0.22
+        local m1Delay=tonumber(config.M1Delay) or 0.25
         nextM1=os.clock()+m1Delay
         if not regAttack or not regHit then
             local modules=storage:FindFirstChild("Modules")
@@ -940,15 +940,16 @@ return function(players, storage, state, movement, config, makeSkillState)
                 if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack,regHit=ra,rh end
             end
         end
-        if not regAttack and not combatController then
+        if not combatController then
             local folder=storage:FindFirstChild("Controllers")
             local module=folder and folder:FindFirstChild("CombatController")
-            if not module then debug.M1Status="NO COMBAT CONTROLLER";nextM1=os.clock()+1;return end
-            local ok,value=pcall(require,module)
-            if not ok or type(value) ~= "table" or type(value.Attack) ~= "function" then
-                debug.M1Status="M1 CONTROLLER UNAVAILABLE";nextM1=os.clock()+1;return
+            if module then
+                local ok,value=pcall(require,module)
+                if ok and type(value) == "table" and type(value.Attack) == "function" then combatController=value end
             end
-            combatController=value
+        end
+        if not regAttack and not combatController then
+            debug.M1Status="M1 CONTROLLER UNAVAILABLE";nextM1=os.clock()+1;return
         end
         if not allowed() then return end
         if tool.Parent ~= character then
@@ -964,18 +965,8 @@ return function(players, storage, state, movement, config, makeSkillState)
         local busy=type(skillState.CastBusy) == "function" and skillState.CastBusy(tool)
         if busy == true then return end
         local ok,result=false,false
-        if regAttack and regHit then
-            local hitPart=enemy:FindFirstChild("Head") or part
-            ok=pcall(function()
-                regAttack:FireServer(0)
-                regHit:FireServer(hitPart,{})
-            end)
-            result=ok
-            if combatController and os.clock() >= nextClientAnim and (root.Position-part.Position).Magnitude <= 18 then
-                nextClientAnim=os.clock()+0.8
-                pcall(combatController.Attack,combatController,tool,{UserInputType=Enum.UserInputType.MouseButton1})
-            end
-        else
+        local dist=(root.Position-part.Position).Magnitude
+        if combatController and dist <= 18 then
             local getIdentity,setIdentity=getthreadidentity or getidentity,setthreadidentity or setidentity
             local previous,changed
             if type(getIdentity) == "function" and type(setIdentity) == "function" then
@@ -987,6 +978,17 @@ return function(players, storage, state, movement, config, makeSkillState)
                 local restored,err=pcall(setIdentity,previous)
                 if not restored then error("M1 identity restore failed: "..tostring(err),0) end
             end
+        end
+        if regAttack and regHit and (not ok or result == false or dist > 18) then
+            local hitPart=enemy:FindFirstChild("Head") or part
+            local uid=tostring(player.UserId)
+            local co=tostring(coroutine.running())
+            local token=uid:sub(2,4)..(co:sub(11,15) ~= "" and co:sub(11,15) or co:sub(-5))
+            local fastOk=pcall(function()
+                regAttack:FireServer(0)
+                regHit:FireServer(hitPart,{},token)
+            end)
+            if fastOk then ok,result=true,true end
         end
         debug.M1Status=not ok and "M1 ERROR: "..tostring(result):sub(-70) or result == false and "M1 NATIVE WAIT" or "M1 REQUESTED"
         if not ok then nextM1=os.clock()+1 end
@@ -5171,9 +5173,27 @@ return function(players, storage, world, state, config, sea, movement)
             if stopped or player.Character ~= char or tool.Parent ~= char then return end
         end
         if os.clock() >= nextAttackAt then
-            local delaySec = tonumber(config.PvEM1Delay) or (useSkillZ and 0.55 or 0.2)
+            local delaySec = tonumber(config.PvEM1Delay) or (useSkillZ and 0.55 or 0.25)
             nextAttackAt = os.clock() + delaySec
-            local didFast = false
+            if not combatController then
+                local folder = storage:FindFirstChild("Controllers")
+                local mod = folder and folder:FindFirstChild("CombatController")
+                if mod then
+                    local ok, ctrl = pcall(require, mod)
+                    if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+                end
+            end
+            local nativeOk, nativeRes = false, false
+            if combatController then
+                local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
+                local prev, changed
+                if type(getId) == "function" and type(setId) == "function" then
+                    local ok, val = pcall(getId)
+                    if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
+                end
+                nativeOk, nativeRes = pcall(combatController.Attack, combatController, tool, {UserInputType = Enum.UserInputType.MouseButton1})
+                if changed then pcall(setId, prev) end
+            end
             if not useSkillZ and targetModel and targetRoot and targetRoot.Parent then
                 if not regAttack or not regHit then
                     local modules = storage:FindFirstChild("Modules")
@@ -5183,11 +5203,12 @@ return function(players, storage, world, state, config, sea, movement)
                         if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
                     end
                 end
-                if regAttack and regHit then
+                local myRoot = char:FindFirstChild("HumanoidRootPart")
+                local dist = myRoot and (myRoot.Position - targetRoot.Position).Magnitude or 999
+                if regAttack and regHit and (not nativeOk or nativeRes == false or dist > 16) then
                     local maxRange = tonumber(config.M1Range) or 55
                     local mainPart = targetModel:FindFirstChild("Head") or targetRoot
                     local hits = {}
-                    local myRoot = char:FindFirstChild("HumanoidRootPart")
                     local enemies = world:FindFirstChild("Enemies")
                     if myRoot and enemies then
                         for _, npc in ipairs(enemies:GetChildren()) do
@@ -5202,31 +5223,13 @@ return function(players, storage, world, state, config, sea, movement)
                             end
                         end
                     end
-                    didFast = pcall(function()
+                    local uid = tostring(player.UserId)
+                    local co = tostring(coroutine.running())
+                    local token = uid:sub(2, 4) .. (co:sub(11, 15) ~= "" and co:sub(11, 15) or co:sub(-5))
+                    pcall(function()
                         regAttack:FireServer(0)
-                        regHit:FireServer(mainPart, hits)
+                        regHit:FireServer(mainPart, hits, token)
                     end)
-                end
-            end
-            if not didFast or os.clock() >= nextAnimAt then
-                if didFast then nextAnimAt = os.clock() + 0.8 end
-                if not combatController then
-                    local folder = storage:FindFirstChild("Controllers")
-                    local mod = folder and folder:FindFirstChild("CombatController")
-                    if mod then
-                        local ok, ctrl = pcall(require, mod)
-                        if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
-                    end
-                end
-                if combatController then
-                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
-                    local prev, changed
-                    if type(getId) == "function" and type(setId) == "function" then
-                        local ok, val = pcall(getId)
-                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
-                    end
-                    pcall(combatController.Attack, combatController, tool, {UserInputType = Enum.UserInputType.MouseButton1})
-                    if changed then pcall(setId, prev) end
                 end
             end
         end
@@ -5363,7 +5366,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 local m1Range = tonumber(config.M1Range) or 55
                                 if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 10, 0)
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 7.5, 0)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
                                         attackTool(player, char, hum, melee, false, mob, mobRoot)
                                     end
@@ -5403,7 +5406,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 state.VenomHop = false
                                 setStatus(inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
-                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 12 or 18, 0)
+                                state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 8.5 or 18, 0)
                                 if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.M1Range) or 55) then
                                     local melee = getMeleeTool(player)
                                     if melee then attackTool(player, char, hum, melee, false, boss, bossRoot) end
@@ -5475,12 +5478,38 @@ end)()
 local createFruitAuto = (function()
 return function(players, storage, state, config)
     local api, stopped, busy = {}, false, false
-    local nextGachaAt, nextStoreAt = 0, 0
+    local nextGachaAt, nextStoreAt, lastFruitLog = 0, 0, nil
     local failedStore = setmetatable({}, {__mode = "k"})
+    local function logFruit(msg)
+        state.FruitStatus = msg
+        if lastFruitLog ~= msg then
+            lastFruitLog = msg
+            pcall(print, "[CuongDZ Fruit]", msg)
+        end
+    end
     local function getCommF()
         local remotes = storage:FindFirstChild("Remotes")
         local comm = remotes and remotes:FindFirstChild("CommF_")
         return comm and comm:IsA("RemoteFunction") and comm or nil
+    end
+    local function invokeTimeout(comm, timeoutSec, ...)
+        local done, ok, res = false, false, nil
+        local args = table.pack(...)
+        local thread = task.spawn(function()
+            ok, res = pcall(function()
+                return comm:InvokeServer(table.unpack(args, 1, args.n))
+            end)
+            done = true
+        end)
+        local deadline = os.clock() + (timeoutSec or 3)
+        while not done and os.clock() < deadline and not stopped do
+            task.wait(0.05)
+        end
+        if not done then
+            pcall(task.cancel, thread)
+            return false, "TIMEOUT"
+        end
+        return ok, res
     end
     local function isPhysicalFruit(tool)
         if not tool or not tool:IsA("Tool") then return false end
@@ -5496,13 +5525,17 @@ return function(players, storage, state, config)
                 if isPhysicalFruit(item) then
                     local untilAt = failedStore[item]
                     if not untilAt or os.clock() >= untilAt then
-                        local orig = item:GetAttribute("OriginalName") or item.Name
-                        local ok, res = pcall(function() return comm:InvokeServer("StoreFruit", orig, item) end)
+                        local orig = item:GetAttribute("OriginalName")
+                        if type(orig) ~= "string" or orig == "" then
+                            local base = item.Name:gsub("%s+Fruit$", "")
+                            orig = base ~= "" and (base .. "-" .. base) or item.Name
+                        end
+                        local ok, res = invokeTimeout(comm, 3, "StoreFruit", orig, item)
                         if ok and (res == true or not item.Parent) then
-                            state.FruitStatus = "STORED: " .. tostring(orig)
-                            pcall(print, "[CuongDZ Fruit]", state.FruitStatus)
+                            logFruit("STORED: " .. tostring(orig))
                         else
                             failedStore[item] = os.clock() + 45
+                            logFruit("STORE SKIP (" .. tostring(orig) .. "): " .. tostring(res))
                         end
                     end
                 end
@@ -5525,13 +5558,20 @@ return function(players, storage, state, config)
             pcall(function()
                 if not stopped and state.Ready then
                     if needGacha then
-                        nextGachaAt = os.clock() + 15
-                        local ok, res = pcall(function() return comm:InvokeServer("Cousin", "Buy") end)
-                        if ok and res then
-                            state.FruitStatus = "RANDOM: " .. tostring(res)
-                            pcall(print, "[CuongDZ Fruit]", state.FruitStatus)
+                        local okCheck, resCheck = invokeTimeout(comm, 3, "Cousin", "Check")
+                        task.wait(0.15)
+                        local okBuy, resBuy = invokeTimeout(comm, 3, "Cousin", "Buy")
+                        if okBuy and (resBuy == true or type(resBuy) == "string") then
+                            logFruit("RANDOM: " .. tostring(resBuy))
+                            nextGachaAt = os.clock() + 60
+                        elseif okCheck or okBuy then
+                            logFruit("GACHA: check=" .. tostring(resCheck) .. " buy=" .. tostring(resBuy))
+                            nextGachaAt = os.clock() + (resBuy == "TIMEOUT" and 15 or 60)
+                        else
+                            logFruit("GACHA ERR: " .. tostring(resBuy))
+                            nextGachaAt = os.clock() + 15
                         end
-                        task.wait(0.35)
+                        task.wait(0.6)
                         storeFruits(player, comm)
                         nextStoreAt = os.clock() + 2
                     elseif needStore then
