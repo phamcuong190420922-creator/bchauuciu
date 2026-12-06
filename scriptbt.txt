@@ -5258,6 +5258,8 @@ return function(players, storage, world, state, config, sea, movement)
             task.wait(0.08)
             if stopped or player.Character ~= char or melee.Parent ~= char then return false end
         end
+        local myRoot = char:FindFirstChild("HumanoidRootPart")
+        local dist = myRoot and (myRoot.Position - targetRoot.Position).Magnitude or 999
         if auraModel ~= targetModel then
             auraModel, auraHp, auraDropAt, auraLogAt = targetModel, targetHum.Health, os.clock(), os.clock()
         elseif targetHum.Health < auraHp - 0.5 then
@@ -5265,7 +5267,7 @@ return function(players, storage, world, state, config, sea, movement)
         end
         if os.clock() - auraLogAt >= 2.5 then
             auraLogAt = os.clock()
-            pcall(print, "[CuongDZ Venom] Target HP:", math.floor(targetHum.Health), "/", math.floor(targetHum.MaxHealth))
+            pcall(print, "[CuongDZ Venom] Target HP:", math.floor(targetHum.Health), "/", math.floor(targetHum.MaxHealth), "Dist:", math.floor(dist), "Tool:", melee.Name)
         end
         if config.KillAura == false then
             attackTool(player, char, hum, melee, false, targetModel, targetRoot)
@@ -5279,12 +5281,12 @@ return function(players, storage, world, state, config, sea, movement)
                 if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
             end
         end
-        if regAttack and regHit and os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.28)
+        local stalled = os.clock() - auraDropAt >= 2.5
+        if regAttack and regHit and not stalled and os.clock() >= nextAttackAt then
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.42)
             local maxRange = tonumber(config.KillAuraRange) or 60
             local mainPart = targetModel:FindFirstChild("Head") or targetRoot
             local hits = {}
-            local myRoot = char:FindFirstChild("HumanoidRootPart")
             local enemies = world:FindFirstChild("Enemies")
             if myRoot and enemies then
                 for _, npc in ipairs(enemies:GetChildren()) do
@@ -5306,11 +5308,11 @@ return function(players, storage, world, state, config, sea, movement)
                 regAttack:FireServer(0)
                 regHit:FireServer(mainPart, hits, token)
             end)
-        end
-        if os.clock() >= nextNativeAt then
-            nextNativeAt = os.clock() + 0.55
-            local myRoot = char:FindFirstChild("HumanoidRootPart")
-            if myRoot and (myRoot.Position - targetRoot.Position).Magnitude <= 20 then
+        elseif stalled and os.clock() >= nextNativeAt then
+            -- Let server attack bucket recover before resuming RegisterAttack, and try native swing if close
+            nextAttackAt = os.clock() + 1.5
+            nextNativeAt = os.clock() + 0.45
+            if myRoot and dist <= 20 then
                 if not combatController then
                     local folder = storage:FindFirstChild("Controllers")
                     local mod = folder and folder:FindFirstChild("CombatController")
@@ -5337,6 +5339,9 @@ return function(players, storage, world, state, config, sea, movement)
                     pcall(combatController.Attack, combatController, melee, {UserInputType = Enum.UserInputType.MouseButton1})
                     if changed then pcall(setId, prev) end
                 end
+            end
+            if os.clock() - auraDropAt >= 6.5 then
+                auraDropAt = os.clock()
             end
         end
         return true
