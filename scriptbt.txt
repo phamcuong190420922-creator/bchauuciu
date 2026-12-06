@@ -431,12 +431,15 @@ do
         end
         return anim, set
     end
-    local function stopNewTracks(anim, before)
+    local function suppressNewTracks(anim, before)
         if not anim or type(anim.GetPlayingAnimationTracks) ~= "function" then return end
         local ok, list = pcall(anim.GetPlayingAnimationTracks, anim)
         if ok and type(list) == "table" then
             for _, t in ipairs(list) do
-                if not before[t] then pcall(t.Stop, t, 0) end
+                if not before[t] then
+                    -- Keep track running at near-zero weight so CombatController hit markers still fire without visible swing.
+                    pcall(t.AdjustWeight, t, 0.001)
+                end
             end
         end
     end
@@ -476,8 +479,8 @@ do
             end
         end
         if suppressVfx == true then
-            stopNewTracks(anim, beforeTracks)
-            task.delay(0.05, function() stopNewTracks(anim, beforeTracks) end)
+            suppressNewTracks(anim, beforeTracks)
+            task.delay(0.05, function() suppressNewTracks(anim, beforeTracks) end)
             task.delay(0.18, function()
                 if conns then for _, c in ipairs(conns) do pcall(c.Disconnect, c) end end
             end)
@@ -5063,12 +5066,8 @@ return function(players, storage, world, state, config, sea, movement)
     local api, stopped, worker = {}, false, nil
     local HYDRA_BOSS_NAMES = {"Hydra Leader", "Island Empress"}
     local HYDRA_BOSS_KEYWORDS = {"hydra leader", "island empress"}
-    local TIDE_KEEPER_NAMES = {"Tide Keeper"}
-    local TIDE_KEEPER_KEYWORDS = {"tide keeper"}
     local HYDRA_BOSS_POS = Vector3.new(5659, 602, 244)
     local HYDRA_MOB_POS = Vector3.new(5289, 1012, 392)
-    local TIDE_KEEPER_POS = Vector3.new(-3711, 77, -11469)
-    local DAIGROCK_POS = Vector3.new(-2604.9, 239.4, -10315.4)
     local MOB_FALLBACK = {
         [1] = Vector3.new(5230, 38, 4050),
         [2] = Vector3.new(-2956.24, 123.40, -9981.07),
@@ -5077,9 +5076,9 @@ return function(players, storage, world, state, config, sea, movement)
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
-    local sharkmanDone, nextSharkmanAt, sharkmanTries, fightingTideKeeper, tideMissingAt, tideCheckAt = false, 0, 0, false, nil, nil
+    local sharkmanDone, sharkmanTries = false, 0
     local combatController, lodPart, lastLoggedStatus, regAttack, regHit, gunAim, combatUtil = nil, nil, nil, nil, nil, nil, nil
-    local auraModel, auraHp, auraDropAt, auraLogAt = nil, nil, 0, 0
+    local auraModel, auraHp, auraDropAt, auraLogAt, auraComboHits, auraPauseUntil = nil, nil, 0, 0, 0, 0
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
         state.VenomStatus = text
@@ -5517,8 +5516,8 @@ return function(players, storage, world, state, config, sea, movement)
         end
         local stalledSec = os.clock() - auraDropAt
         local nativeOk, nativeRes = false, false
-        if combatController and myRoot and dist <= 16 and os.clock() >= nextNativeAt then
-            nextNativeAt = os.clock() + (allowSkills and 0.06 or 0.14)
+        if combatController and myRoot and dist <= 18 and os.clock() >= nextNativeAt then
+            nextNativeAt = os.clock() + (allowSkills and 0.08 or 0.16)
             local holding = melee:FindFirstChild("Holding")
             local stunObj = char:FindFirstChild("Stun")
             local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
@@ -5529,7 +5528,7 @@ return function(players, storage, world, state, config, sea, movement)
             end
             nativeOk, nativeRes = callSilentM1(combatController, melee, player, config.M1Effects ~= true, false)
         end
-        if allowSkills and inputOk and dist <= 20 and os.clock() >= nextSkillAt then
+        if allowSkills and inputOk and dist <= 22 and os.clock() >= nextSkillAt then
             nextSkillAt = os.clock() + 0.45
             local keys = {Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C}
             local keyToPress = keys[(math.floor(os.clock() * 2) % #keys) + 1]
@@ -5539,11 +5538,15 @@ return function(players, storage, world, state, config, sea, movement)
                 input:SendKeyEvent(false, keyToPress, false, game)
             end)
         end
-        if regAttack and regHit and (dist > 14 or not nativeOk or nativeRes == false) and stalledSec < 1.8 and os.clock() >= nextAttackAt then
-            -- Slow cadence + bucket cooldown prevents Blox Fruits 20k/50k RegisterHit lockouts
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or (allowSkills and 0.65 or 0.9))
+        if regAttack and regHit and stalledSec < 1.8 and os.clock() >= auraPauseUntil and os.clock() >= nextAttackAt then
+            auraComboHits += 1
+            if auraComboHits >= 3 then
+                auraComboHits = 0
+                auraPauseUntil = os.clock() + 0.85
+            end
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.42)
             local maxRange = tonumber(config.KillAuraRange) or 60
-            local mainPart = targetRoot
+            local mainPart = targetModel:FindFirstChild("Head") or targetRoot
             local hits = {}
             local enemies = world:FindFirstChild("Enemies")
             if myRoot and enemies then
@@ -5551,8 +5554,9 @@ return function(players, storage, world, state, config, sea, movement)
                     if npc ~= targetModel then
                         local nr = npc:FindFirstChild("HumanoidRootPart")
                         local nh = npc:FindFirstChildOfClass("Humanoid")
-                        if nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
-                            hits[#hits + 1] = {npc, nr}
+                        local np = npc:FindFirstChild("Head") or nr
+                        if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
+                            hits[#hits + 1] = {npc, np}
                             if #hits >= 6 then break end
                         end
                     end
@@ -5560,7 +5564,8 @@ return function(players, storage, world, state, config, sea, movement)
             end
             fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
         elseif stalledSec >= 1.8 then
-            nextAttackAt = math.max(nextAttackAt, os.clock() + 2.2)
+            auraComboHits = 0
+            auraPauseUntil = math.max(auraPauseUntil, os.clock() + 2.2)
             if stalledSec >= 4.0 then
                 auraDropAt = os.clock()
             end
@@ -5665,167 +5670,47 @@ return function(players, storage, world, state, config, sea, movement)
         state.VenomBusy, state.VenomBoss = false, false
         if movement and movement.Release then movement:Release() end
     end
-    local function tryBuySharkman(comm)
+    local function tryBuySharkman(comm, player)
         if not comm then return nil end
-        local ok1, r1 = invokeWithTimeout(comm, 3, "BuySharkmanKarate", true)
-        local ok2, r2 = invokeWithTimeout(comm, 3, "BuySharkmanKarate")
-        return ok2 and r2 or (ok1 and r1 or nil)
+        local ok1, r1 = invokeWithTimeout(comm, 3, "BuySharkmanKarate")
+        task.wait(0.25)
+        if player and getToolByName(player, "Sharkman Karate") then return r1 or true end
+        local ok2, r2 = invokeWithTimeout(comm, 3, "BuySharkmanKarate", true)
+        task.wait(0.2)
+        if player and getToolByName(player, "Sharkman Karate") then return r2 or true end
+        local ok3, r3 = invokeWithTimeout(comm, 3, "BuySharkmanKarate")
+        task.wait(0.25)
+        return ok3 and r3 or (ok2 and r2 or (ok1 and r1 or nil))
     end
-    local function ensureSharkmanKarate(player, char, root, hum)
+    local function ensureSharkmanKarate(player)
         if sharkmanDone or config.AutoSharkmanKarate == false then return true end
         if getToolByName(player, "Sharkman Karate") then
             sharkmanDone = true
-            state.VenomBoss = false
             return true
         end
         local comm = getCommF()
-        if os.clock() >= nextSharkmanAt then
-            nextSharkmanAt = os.clock() + 1.5
-            setStatus("GET SHARKMAN KARATE V2")
-            local res = tryBuySharkman(comm)
+        if not comm then
             sharkmanTries += 1
-            if getToolByName(player, "Sharkman Karate") then
-                sharkmanDone = true
-                state.VenomBoss = false
-                return true
-            end
-            pcall(print, "[CuongDZ Sharkman] BuySharkmanKarate ->", tostring(res))
-        end
-        local waterKey = getToolByName(player, "Water Key")
-        if waterKey then
-            if sea == 2 then
-                ensureLod(DAIGROCK_POS)
-                state.VenomAimPart, state.VenomAimModel = nil, nil
-                state.VenomMoveGoal = DAIGROCK_POS
-                setStatus("GIVE WATER KEY -> DAIGROCK")
-                if (root.Position - DAIGROCK_POS).Magnitude <= 25 and comm then
-                    tryBuySharkman(comm)
-                    if getToolByName(player, "Sharkman Karate") then
-                        clearLod()
-                        sharkmanDone = true
-                        state.VenomBoss = false
-                        return true
-                    end
-                end
-                task.wait(0.25)
-                return false
-            end
-        end
-        local wkf = getToolByName(player, "Water Kung Fu")
-        if not wkf and comm and os.clock() >= nextLoadAt then
-            nextLoadAt = os.clock() + 1.5
-            invokeWithTimeout(comm, 3, "BuyWaterKungFu")
-            wkf = getToolByName(player, "Water Kung Fu")
-        end
-        local wkfMastery = wkf and getMastery(wkf) or 0
-        if wkf and wkfMastery < 400 then
-            state.VenomBoss = false
-            state.VenomNeedHop, state.VenomHop = false, false
-            local spotPos = MOB_FALLBACK[sea] or MOB_FALLBACK[2]
-            local mob, mobRoot, mobHum = findMasteryMob(root.Position, spotPos, 2200)
-            if not mob then
-                ensureLod(spotPos)
-                setStatus(string.format("WATER KUNG FU %d/400", wkfMastery))
-                state.VenomAimPart, state.VenomAimModel = nil, nil
-                state.VenomMoveGoal = spotPos
-            else
-                clearLod()
-                setStatus(string.format("WATER KUNG FU %d/400", wkfMastery))
-                bringMobs(player, mob, mobRoot)
-                state.VenomAimModel, state.VenomAimPart = mob, mobRoot
-                state.VenomMoveGoal = behindGoal(mobRoot, 4, 1.5)
-                if (root.Position - mobRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
-                    killAuraTool(player, char, hum, wkf, mob, mobRoot, mobHum, false)
-                end
-            end
-            task.wait(0.05)
-            return false
-        end
-        local data = player:FindFirstChild("Data")
-        local lvlObj = data and data:FindFirstChild("Level")
-        local beliObj = data and data:FindFirstChild("Beli")
-        local fragsObj = data and data:FindFirstChild("Fragments")
-        local lvl = lvlObj and tonumber(lvlObj.Value) or 0
-        local beli = beliObj and tonumber(beliObj.Value) or 0
-        local frags = fragsObj and tonumber(fragsObj.Value) or 0
-        if not waterKey and (beli < 2500000 or frags < 5000) then
-            if sharkmanTries >= 2 then
-                setStatus("SHARKMAN: NEED 2.5M BELI / 5K FRAGS")
-                pcall(print, "[CuongDZ Sharkman] Missing Beli/Fragments -> skip to main flow")
-                sharkmanDone = true
-                return true
-            end
-            task.wait(0.5)
-            return false
-        end
-        if sea ~= 2 then
-            state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
-            if lvl < 700 then
-                setStatus("SHARKMAN: NEED LV 700+")
-                sharkmanDone = true
-                return true
-            end
-            setStatus("TRAVEL SEA 2 (SHARKMAN)")
-            if comm and os.clock() >= nextTravelAt then
-                nextTravelAt = os.clock() + 3
-                pcall(function() comm:InvokeServer("TravelDressrosa") end)
-            end
+            if sharkmanTries >= 5 then sharkmanDone = true; return true end
             task.wait(0.3)
             return false
         end
-        state.VenomNeedHop = true
-        local boss, bossRoot, bossHum, inWs = findBoss(TIDE_KEEPER_NAMES, TIDE_KEEPER_KEYWORDS)
-        if boss then
-            clearLod()
-            fightingTideKeeper, tideMissingAt, tideCheckAt = true, nil, nil
-            state.VenomBoss, state.VenomHop = true, false
-            setStatus(inWs and "KILL AURA TIDE KEEPER" or "GO TO TIDE KEEPER")
-            state.VenomAimModel, state.VenomAimPart = boss, bossRoot
-            state.VenomMoveGoal = inWs and behindGoal(bossRoot, 4.5, 1.5) or (bossRoot.Position + Vector3.new(0, 18, 0))
-            if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
-                local melee = getMeleeTool(player) or wkf
-                if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum, true) end
-            end
-            task.wait(0.03)
-            return false
-        elseif fightingTideKeeper and (root.Position - TIDE_KEEPER_POS).Magnitude <= 900 then
-            state.VenomBoss, fightingTideKeeper = false, false
-            state.VenomMoveGoal, state.VenomAimPart = nil, nil
-            setStatus("CHECK WATER KEY...")
-            task.wait(1.2)
-            if getToolByName(player, "Water Key") or tryBuySharkman(comm) then
-                if getToolByName(player, "Sharkman Karate") then
-                    sharkmanDone = true
-                    return true
-                end
-            end
-            if not getToolByName(player, "Water Key") then
-                setStatus("NO WATER KEY -> HOP")
-                state.VenomHop = true
-            end
-            task.wait(0.2)
-            return false
-        else
-            fightingTideKeeper = false
-            state.VenomBoss = true
-            ensureLod(TIDE_KEEPER_POS)
-            state.VenomAimPart, state.VenomAimModel = nil, nil
-            state.VenomMoveGoal = TIDE_KEEPER_POS + Vector3.new(0, 22, 0)
-            local dist = (root.Position - TIDE_KEEPER_POS).Magnitude
-            setStatus(dist <= 500 and "CHECK TIDE KEEPER" or string.format("GO TIDE KEEPER (%dm)", math.floor(dist / 2000) * 2000))
-            tideCheckAt = tideCheckAt or os.clock()
-            if dist <= 450 or os.clock() - tideCheckAt >= 120 then
-                tideMissingAt = tideMissingAt or os.clock()
-                if os.clock() - tideMissingAt >= 2.5 then
-                    setStatus("NO TIDE KEEPER -> HOP")
-                    state.VenomHop = true
-                end
-            else
-                tideMissingAt = nil
-            end
-            task.wait(0.15)
-            return false
+        setStatus("EQUIP SHARKMAN KARATE V2")
+        local res = tryBuySharkman(comm, player)
+        sharkmanTries += 1
+        pcall(print, "[CuongDZ Sharkman] Attempt", sharkmanTries, "-> BuySharkmanKarate:", tostring(res))
+        if getToolByName(player, "Sharkman Karate") then
+            sharkmanDone = true
+            return true
         end
+        if sharkmanTries >= 3 then
+            setStatus("SHARKMAN EQUIP SKIPPED -> NEXT")
+            pcall(print, "[CuongDZ Sharkman] Could not equip Sharkman Karate directly -> continuing main flow")
+            sharkmanDone = true
+            return true
+        end
+        task.wait(0.4)
+        return false
     end
     function api:Start()
         if stopped or worker or not state.VenomBusy then return end
@@ -5842,9 +5727,6 @@ return function(players, storage, world, state, config, sea, movement)
                             if fightingBoss then
                                 fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
                                 setStatus("RESPAWN -> RETURN HYDRA")
-                            elseif fightingTideKeeper then
-                                fightingTideKeeper, tideMissingAt, tideCheckAt = false, nil, nil
-                                setStatus("RESPAWN -> RETURN TIDE KEEPER")
                             end
                         elseif state.HealthRetreat then
                             setStatus("RETREAT HEAL")
@@ -5852,7 +5734,7 @@ return function(players, storage, world, state, config, sea, movement)
                         task.wait(0.15)
                         return
                     end
-                    if not ensureSharkmanKarate(player, char, root, hum) then
+                    if not ensureSharkmanKarate(player) then
                         return
                     end
                     if config.AutoVenomBow == false then
