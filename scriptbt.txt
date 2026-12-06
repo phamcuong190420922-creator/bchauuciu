@@ -2438,13 +2438,8 @@ return function(runService, world, players, state, validTarget, routing, positio
         state.MoveGoalY,state.MoveGap=align.Position.Y,(align.Position-root.Position).Magnitude
         humanoid.PlatformStand, humanoid.AutoRotate = true, false
         local aimTarget = (state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent) and state.VenomAimPart.Position or position
-        if state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent then
-            local d3 = aimTarget - root.Position
-            if d3.Magnitude > 0.1 then orientation.CFrame = CFrame.lookAt(Vector3.zero, d3) end
-        else
-            local facing = Vector3.new(aimTarget.X - root.Position.X, 0, aimTarget.Z - root.Position.Z)
-            if facing.Magnitude > 0.001 then orientation.CFrame = CFrame.lookAt(Vector3.zero, facing) end
-        end
+        local facing = Vector3.new(aimTarget.X - root.Position.X, 0, aimTarget.Z - root.Position.Z)
+        if facing.Magnitude > 0.001 then orientation.CFrame = CFrame.lookAt(Vector3.zero, facing) end
         if state.Trace then state.Trace("Movement",state.MovementStatus) end
         if not state.VenomBusy and state.UpdateAttack then state:UpdateAttack() end
     end)
@@ -4946,10 +4941,10 @@ return function(players, storage, world, state, config, sea, movement)
         [3] = Vector3.new(5288.621, 1011.652, 392.429),
     }
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
-    local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt = 0, 0, 0, 0, 0
+    local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
     local combatController, lodPart, lastLoggedStatus, regAttack, regHit = nil, nil, nil, nil, nil
-    local auraModel, auraHp, auraDropAt, auraNeedsNative, auraRetryAt = nil, nil, 0, false, 0
+    local auraModel, auraHp, auraDropAt, auraLogAt = nil, nil, 0, 0
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
         state.VenomStatus = text
@@ -5264,17 +5259,15 @@ return function(players, storage, world, state, config, sea, movement)
             if stopped or player.Character ~= char or melee.Parent ~= char then return false end
         end
         if auraModel ~= targetModel then
-            auraModel, auraHp, auraDropAt, auraNeedsNative, auraRetryAt = targetModel, targetHum.Health, os.clock(), false, 0
+            auraModel, auraHp, auraDropAt, auraLogAt = targetModel, targetHum.Health, os.clock(), os.clock()
         elseif targetHum.Health < auraHp - 0.5 then
-            auraHp, auraDropAt, auraNeedsNative = targetHum.Health, os.clock(), false
-        elseif not auraNeedsNative and os.clock() - auraDropAt >= 2.5 then
-            auraNeedsNative = true
-            auraRetryAt = os.clock() + 12
-            pcall(print, "[CuongDZ Venom] KillAura fallback -> Native Melee")
-        elseif auraNeedsNative and auraRetryAt > 0 and os.clock() >= auraRetryAt then
-            auraNeedsNative, auraDropAt = false, os.clock()
+            auraHp, auraDropAt = targetHum.Health, os.clock()
         end
-        if config.KillAura == false or auraNeedsNative then
+        if os.clock() - auraLogAt >= 2.5 then
+            auraLogAt = os.clock()
+            pcall(print, "[CuongDZ Venom] Target HP:", math.floor(targetHum.Health), "/", math.floor(targetHum.MaxHealth))
+        end
+        if config.KillAura == false then
             attackTool(player, char, hum, melee, false, targetModel, targetRoot)
             return false
         end
@@ -5286,13 +5279,8 @@ return function(players, storage, world, state, config, sea, movement)
                 if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then regAttack, regHit = ra, rh end
             end
         end
-        if not regAttack or not regHit then
-            auraNeedsNative = true
-            attackTool(player, char, hum, melee, false, targetModel, targetRoot)
-            return false
-        end
-        if os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.38)
+        if regAttack and regHit and os.clock() >= nextAttackAt then
+            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.28)
             local maxRange = tonumber(config.KillAuraRange) or 60
             local mainPart = targetModel:FindFirstChild("Head") or targetRoot
             local hits = {}
@@ -5315,9 +5303,41 @@ return function(players, storage, world, state, config, sea, movement)
             local co = tostring(coroutine.running())
             local token = uid:sub(2, 4) .. (co:sub(11, 15) ~= "" and co:sub(11, 15) or co:sub(-5))
             pcall(function()
-                regAttack:FireServer(0.4)
+                regAttack:FireServer(0)
                 regHit:FireServer(mainPart, hits, token)
             end)
+        end
+        if os.clock() >= nextNativeAt then
+            nextNativeAt = os.clock() + 0.55
+            local myRoot = char:FindFirstChild("HumanoidRootPart")
+            if myRoot and (myRoot.Position - targetRoot.Position).Magnitude <= 20 then
+                if not combatController then
+                    local folder = storage:FindFirstChild("Controllers")
+                    local mod = folder and folder:FindFirstChild("CombatController")
+                    if mod then
+                        local ok, ctrl = pcall(require, mod)
+                        if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+                    end
+                end
+                if combatController then
+                    local holding = melee:FindFirstChild("Holding")
+                    local stunObj = char:FindFirstChild("Stun")
+                    local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
+                    if (not holding or not holding.Value) and stunVal <= 0 then
+                        if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
+                        local bObj = char:FindFirstChild("Busy")
+                        if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
+                    end
+                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
+                    local prev, changed
+                    if type(getId) == "function" and type(setId) == "function" then
+                        local ok, val = pcall(getId)
+                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
+                    end
+                    pcall(combatController.Attack, combatController, melee, {UserInputType = Enum.UserInputType.MouseButton1})
+                    if changed then pcall(setId, prev) end
+                end
+            end
         end
         return true
     end
@@ -5445,8 +5465,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 local m1Range = tonumber(config.KillAuraRange) or tonumber(config.M1Range) or 60
                                 if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    local auraActive = config.KillAura ~= false and not auraNeedsNative
-                                    state.VenomMoveGoal = mobRoot.Position + (auraActive and Vector3.new(4, 13, 4) or Vector3.new(3.5, 6.5, 3.5))
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(3.5, 9, 3.5)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
                                         killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum)
                                     end
@@ -5484,10 +5503,9 @@ return function(players, storage, world, state, config, sea, movement)
                                 clearLod()
                                 fightingBoss, bossMissingAt, checkStartAt = true, nil, nil
                                 state.VenomHop = false
-                                setStatus(inWs and (auraNeedsNative and "FIGHT HYDRA BOSS" or "KILL AURA HYDRA") or "GO TO HYDRA BOSS")
+                                setStatus(inWs and "KILL AURA HYDRA" or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
-                                local auraActive = config.KillAura ~= false and not auraNeedsNative
-                                state.VenomMoveGoal = bossRoot.Position + (inWs and (auraActive and Vector3.new(4, 13, 4) or Vector3.new(3.5, 6.5, 3.5)) or Vector3.new(0, 18, 0))
+                                state.VenomMoveGoal = bossRoot.Position + (inWs and Vector3.new(3.5, 9, 3.5) or Vector3.new(0, 18, 0))
                                 if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
                                     local melee = getMeleeTool(player)
                                     if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum) end
