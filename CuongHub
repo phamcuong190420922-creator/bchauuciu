@@ -1,3 +1,4 @@
+local __SRC = [======[
 getgenv().config = {}
 (function()
 local env = getgenv()
@@ -3671,8 +3672,16 @@ return function(player,storage,state,config,prepare,recover)
         if url and url:match("^https?://") then
             return string.format("return assert(loadstring(game:HttpGet(%q)))()",url)
         end
+        local file=type(config.ScriptFile) == "string" and config.ScriptFile
+            or type(env.AutoBountyHopFile) == "string" and env.AutoBountyHopFile
+        local readFn=type(readfile) == "function" and readfile or type(env.readfile) == "function" and env.readfile
+        if file and file ~= "" and readFn then
+            local ok,src=pcall(readFn,file)
+            if ok and type(src) == "string" and src ~= "" then return src end
+        end
     end
     local function queueResume()
+        if config.AutoReExec == false or config.AutoExec == false then state.HopResume="OFF"; return end
         state.HopResume="MANUAL"
         local queueFn=pickQueueFn()
         local writeFn=type(writefile) == "function" and writefile or type(env.writefile) == "function" and env.writefile
@@ -3714,18 +3723,22 @@ return function(player,storage,state,config,prepare,recover)
         else queued=false; if writeFn then pcall(writeFn,runtimeFile,"") end end
     end
     connections[#connections+1]=teleport.TeleportInitFailed:Connect(function(who,result,message,placeId,options)
+        if who ~= player then return end
+        queued=false
         local a=attempt
-        if who ~= player or not a or not a.Sent or placeId and placeId ~= game.PlaceId then return end
+        if not a or not a.Sent or placeId and placeId ~= game.PlaceId then return end
         local id
         pcall(function() id=options and options.ServerInstanceId end)
         if id and id ~= "" and id ~= a.Id then return end
         a.Failed,a.Error=true,tostring(message or result)
     end)
     connections[#connections+1]=player.OnTeleport:Connect(function(status)
-        if not attempt or not attempt.Sent then return end
-        if status == Enum.TeleportState.Failed then attempt.Failed=true
+        if status == Enum.TeleportState.Failed then
+            queued=false
+            if attempt and attempt.Sent then attempt.Failed=true end
         elseif status == Enum.TeleportState.Started or status == Enum.TeleportState.WaitingForServer or status == Enum.TeleportState.InProgress then
-            attempt.StartedAt=attempt.StartedAt or os.clock()
+            pcall(queueResume)
+            if attempt and attempt.Sent then attempt.StartedAt=attempt.StartedAt or os.clock() end
         end
     end)
     local function join(remote,id,region,created)
@@ -3801,6 +3814,7 @@ return function(player,storage,state,config,prepare,recover)
     end
     function api:Start()
         if stopped or worker then return end
+        pcall(queueResume)
         worker=task.defer(function()
             while not stopped do
                 local ok,err=pcall(cycle)
@@ -5498,3 +5512,15 @@ thread=task.defer(function()
     api:Destroy()
 end)
 return api
+]======]
+local __env = type(getgenv) == "function" and getgenv() or _G
+local __cfg = type(__env.Config) == "table" and __env.Config or nil
+local __hasUrl = (__cfg and (type(__cfg.ScriptURL) == "string" and __cfg.ScriptURL:match("^https?://") or type(__cfg.AutoExecURL) == "string" and __cfg.AutoExecURL:match("^https?://")))
+    or (type(__env.AutoBountyHopUrl) == "string" and __env.AutoBountyHopUrl:match("^https?://"))
+    or (__cfg and type(__cfg.ScriptFile) == "string" and __cfg.ScriptFile ~= "")
+    or (type(__env.AutoBountyHopFile) == "string" and __env.AutoBountyHopFile ~= "")
+if not __hasUrl and (type(__env.AutoBountyHopSource) ~= "string" or __env.AutoBountyHopSource == "") then
+    __env.AutoBountyHopSource = __SRC
+end
+local __loader = loadstring or load
+return assert(__loader(__SRC))()
