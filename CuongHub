@@ -3777,7 +3777,7 @@ return function(player,storage,state,config,prepare,recover)
             if config.AutoHop == false then state.HopEscape=state.HealthRetreat == true
             elseif available() then state.HopEscape,state.Target=true,nil end
             if not available() or config.AutoHop == false then
-                state.HopStatus=config.AutoHop == false and "DISABLED" or waitingReward() and "M1 "..(state.M1PendingStatus or "WAIT REWARD") or state.InPortalV and not state.HopEscape and "WAIT PORTAL V" or state.Ready and "TARGET ACTIVE" or "WAIT READY" 
+                state.HopStatus=config.AutoHop == false and "DISABLED" or waitingReward() and "M1 "..(state.M1PendingStatus or "WAIT REWARD") or state.InPortalV and not state.HopEscape and "WAIT PORTAL V" or state.Ready and "TARGET ACTIVE" or "WAIT READY"
             else
                 if not guarded then state.HopStatus="WAIT "..state.HopRisk
                 else
@@ -3912,8 +3912,8 @@ return function(player,state,config,sea)
         return name:sub(1,visible).."****"
     end
     local function payload(fields)
-        return {username="CuogPahm Hub Webhook",allowed_mentions={parse={}},
-            embeds={{title="CuogPahm Hub Webhook",color=16753920,fields=fields}}}
+        return {username="CuongDZ Hub Webhook",allowed_mentions={parse={}},
+            embeds={{title="CuongDZ Hub Webhook",color=16753920,fields=fields}}}
     end
     local function notifications()
         local pg=player:FindFirstChild("PlayerGui")
@@ -5085,14 +5085,15 @@ local parent
 if type(gethui) == "function" then local ok,value=pcall(gethui);if ok then parent=value end end
 parent=parent or player and player:WaitForChild("PlayerGui",5)
 if not parent then return end
-for _,old in pairs({env.AutoBountyTestUI,_G.CuogPahmHubInstance}) do
+for _,old in pairs({env.AutoBountyTestUI,_G.CuongDZHubInstance}) do
     if type(old) == "table" and type(old.Destroy) == "function" then pcall(old.Destroy,old) end
 end
-local old=parent:FindFirstChild("CuogPahmHubUI")
+local old=parent:FindFirstChild("CuongDZHubUI")
 if old then old:Destroy() end
-local colors={Bg=Color3.fromRGB(15,23,42),Card=Color3.fromRGB(30,41,59),Border=Color3.fromRGB(255,255,255),
-    Gold=Color3.fromRGB(245,158,11),Green=Color3.fromRGB(16,185,129),Red=Color3.fromRGB(244,63,94),
-    White=Color3.fromRGB(248,250,252),Muted=Color3.fromRGB(148,163,184)}
+local colors={Bg=Color3.fromRGB(58,18,46),Card=Color3.fromRGB(92,32,74),Border=Color3.fromRGB(255,165,215),
+    Pink=Color3.fromRGB(255,125,198),Sakura=Color3.fromRGB(255,205,235),
+    Gold=Color3.fromRGB(255,212,130),Green=Color3.fromRGB(115,242,195),Red=Color3.fromRGB(255,105,165),
+    White=Color3.fromRGB(255,245,252),Muted=Color3.fromRGB(240,185,220)}
 local function create(class,props,parent)
     local object=Instance.new(class)
     if class == "TextLabel" or class == "TextButton" or class == "TextBox" or class == "ScreenGui" then object.AutoLocalize=false end
@@ -5101,58 +5102,122 @@ local function create(class,props,parent)
 end
 local function corner(parent,radius) create("UICorner",{CornerRadius=UDim.new(0,radius)},parent) end
 local function stroke(parent,color,transparency,thickness)
-    create("UIStroke",{Color=color or colors.Border,Transparency=transparency or 0.82,Thickness=thickness or 1.2},parent)
+    return create("UIStroke",{Color=color or colors.Border,Transparency=transparency or 0.55,Thickness=thickness or 1.2},parent)
 end
-local gui=create("ScreenGui",{Name="CuogPahmHubUI",ResetOnSpawn=false,DisplayOrder=100,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},parent)
+local gui=create("ScreenGui",{Name="CuongDZHubUI",ResetOnSpawn=false,DisplayOrder=100,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},parent)
 local hud=create("CanvasGroup",{Name="HUD",Size=UDim2.fromOffset(560,105),AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,16),
-    BackgroundColor3=colors.Bg,BackgroundTransparency=0.15,BorderSizePixel=0,Active=true},gui)
-corner(hud,14);stroke(hud)
+    BackgroundColor3=colors.Bg,BackgroundTransparency=1,BorderSizePixel=0,Active=true},gui)
+corner(hud,14)
+local bgFill=create("Frame",{Name="BgFill",Size=UDim2.fromScale(1,1),BackgroundColor3=colors.Bg,BackgroundTransparency=0.12,BorderSizePixel=0,ZIndex=0},hud)
+corner(bgFill,14)
+create("UIGradient",{Rotation=35,Color=ColorSequence.new({
+    ColorSequenceKeypoint.new(0,Color3.fromRGB(255,225,245)),
+    ColorSequenceKeypoint.new(0.5,Color3.fromRGB(225,175,215)),
+    ColorSequenceKeypoint.new(1,Color3.fromRGB(175,120,175))})},bgFill)
+local hudStroke=stroke(hud,Color3.fromRGB(255,255,255),0.3,1.5)
+local hudStrokeGrad=create("UIGradient",{Color=ColorSequence.new({
+    ColorSequenceKeypoint.new(0,Color3.fromRGB(255,145,210)),
+    ColorSequenceKeypoint.new(0.5,Color3.fromRGB(255,230,248)),
+    ColorSequenceKeypoint.new(1,Color3.fromRGB(240,105,190))})},hudStroke)
 local scale=create("UIScale",{},hud)
-local header=create("Frame",{Size=UDim2.new(1,-24,0,26),Position=UDim2.fromOffset(12,8),BackgroundTransparency=1},hud)
-local dot=create("Frame",{Size=UDim2.fromOffset(10,10),Position=UDim2.new(0,0,0.5,-5),BackgroundColor3=colors.Green,BorderSizePixel=0},header)
+local animeLayer=create("Frame",{Name="AnimeLayer",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ClipsDescendants=true,ZIndex=1},hud)
+for _,orb in ipairs({
+    {Pos=UDim2.new(-0.06,0,-0.35,0),Size=UDim2.fromOffset(170,170),Color=colors.Pink},
+    {Pos=UDim2.new(0.76,0,0.15,0),Size=UDim2.fromOffset(180,180),Color=colors.Sakura},
+}) do
+    local glow=create("Frame",{Position=orb.Pos,Size=orb.Size,BackgroundColor3=orb.Color,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=1},animeLayer)
+    corner(glow,90)
+    create("UIGradient",{Rotation=45,Transparency=NumberSequence.new({
+        NumberSequenceKeypoint.new(0,0.1),NumberSequenceKeypoint.new(1,1)})},glow)
+end
+local petals,sparkles={},{}
+for i=1,9 do
+    local x,y=((i*37)%100)/100,((i*53)%100)/100
+    local w,h=6+(i%3)*2,4+(i%2)
+    local petal=create("Frame",{Size=UDim2.fromOffset(w,h),Position=UDim2.fromScale(x,y),AnchorPoint=Vector2.new(0.5,0.5),
+        BackgroundColor3=i%2 == 0 and colors.Sakura or colors.Pink,BackgroundTransparency=0.28+(i%3)*0.12,
+        BorderSizePixel=0,Rotation=(i*41)%360,ZIndex=1},animeLayer)
+    corner(petal,4)
+    petals[i]={Obj=petal,X=x,Y=y,VX=0.025+(i%3)*0.012,VY=0.14+(i%4)*0.04,Spin=35+(i%3)*25,Phase=i*0.9}
+end
+for i,glyph in ipairs({"✦","✧","✿","✦","✧","❀"}) do
+    local star=create("TextLabel",{Text=glyph,Font=Enum.Font.GothamBold,TextSize=9+(i%3)*2,
+        TextColor3=i%3 == 0 and colors.Gold or colors.Sakura,TextTransparency=0.4,
+        Position=UDim2.fromScale((i*17-7)/100,0.12+((i*29)%75)/100),Size=UDim2.fromOffset(14,14),
+        AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,ZIndex=1},animeLayer)
+    sparkles[i]={Obj=star,Phase=i*1.15,Speed=2.2+(i%3)*0.6}
+end
+local header=create("Frame",{Size=UDim2.new(1,-24,0,26),Position=UDim2.fromOffset(12,8),BackgroundTransparency=1,ZIndex=3},hud)
+local dot=create("Frame",{Size=UDim2.fromOffset(10,10),Position=UDim2.new(0,0,0.5,-5),BackgroundColor3=colors.Green,BorderSizePixel=0,ZIndex=3},header)
 corner(dot,5)
-create("TextLabel",{Text="CUOGPAHM HUB",Font=Enum.Font.GothamBold,TextSize=14,TextColor3=colors.White,TextXAlignment=Enum.TextXAlignment.Left,
-    Position=UDim2.fromOffset(16,0),Size=UDim2.new(0.5,0,1,0),BackgroundTransparency=1},header)
+local titleLabel=create("TextLabel",{Text="✿ CuongDZ HUB ✦",Font=Enum.Font.GothamBold,TextSize=14,TextColor3=colors.White,TextXAlignment=Enum.TextXAlignment.Left,
+    Position=UDim2.fromOffset(16,0),Size=UDim2.new(0.5,0,1,0),BackgroundTransparency=1,ZIndex=3},header)
+create("UIGradient",{Color=ColorSequence.new({
+    ColorSequenceKeypoint.new(0,colors.White),
+    ColorSequenceKeypoint.new(1,colors.Sakura)})},titleLabel)
 local badge=create("Frame",{Size=UDim2.fromOffset(56,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,0,0.5,0),
-    BackgroundColor3=colors.Green,BackgroundTransparency=0.85},header)
-corner(badge,10);stroke(badge,colors.Green,0.6,1)
-local badgeDot=create("Frame",{Size=UDim2.fromOffset(6,6),Position=UDim2.new(0,8,0.5,-3),BackgroundColor3=colors.Green,BorderSizePixel=0},badge)
+    BackgroundColor3=colors.Green,BackgroundTransparency=0.82,ZIndex=3},header)
+corner(badge,10);stroke(badge,colors.Green,0.55,1)
+local badgeDot=create("Frame",{Size=UDim2.fromOffset(6,6),Position=UDim2.new(0,8,0.5,-3),BackgroundColor3=colors.Green,BorderSizePixel=0,ZIndex=3},badge)
 corner(badgeDot,3)
 local live=create("TextLabel",{Name="LiveState",Text="LIVE",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Green,
-    Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-18,1,0),BackgroundTransparency=1},badge)
+    Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-18,1,0),BackgroundTransparency=1,ZIndex=3},badge)
 local debugButton=create("TextButton",{Name="DebugToggle",Text="DEBUG",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Red,
     Size=UDim2.fromOffset(62,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-64,0.5,0),
-    BackgroundColor3=colors.Red,BackgroundTransparency=0.85,BorderSizePixel=0},header)
-corner(debugButton,10);stroke(debugButton,colors.Red,0.5,1)
+    BackgroundColor3=colors.Red,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
+corner(debugButton,10);stroke(debugButton,colors.Red,0.45,1)
 local skipButton=create("TextButton",{Name="SkipTarget",Text="SKIP TARGET",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Green,
     Size=UDim2.fromOffset(90,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-134,0.5,0),
-    BackgroundColor3=colors.Green,BackgroundTransparency=0.85,BorderSizePixel=0},header)
-corner(skipButton,10)
+    BackgroundColor3=colors.Green,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
+corner(skipButton,10);stroke(skipButton,colors.Green,0.55,1)
 local resetButton=create("TextButton",{Name="ResetStats",Text="RESET",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Gold,
     Size=UDim2.fromOffset(62,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-232,0.5,0),
-    BackgroundColor3=colors.Gold,BackgroundTransparency=0.85,BorderSizePixel=0},header)
-corner(resetButton,10)
-local grid=create("Frame",{Size=UDim2.new(1,-24,0,56),Position=UDim2.fromOffset(12,38),BackgroundTransparency=1},hud)
+    BackgroundColor3=colors.Gold,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
+corner(resetButton,10);stroke(resetButton,colors.Gold,0.55,1)
+local grid=create("Frame",{Size=UDim2.new(1,-24,0,56),Position=UDim2.fromOffset(12,38),BackgroundTransparency=1,ZIndex=3},hud)
 create("UIGridLayout",{CellSize=UDim2.new(0.24,0,1,0),CellPadding=UDim2.new(0.013,0,0,0),SortOrder=Enum.SortOrder.LayoutOrder},grid)
-local function card(name,color,order)
-    local frame=create("Frame",{Name=name,BackgroundColor3=colors.Card,BackgroundTransparency=0.45,LayoutOrder=order},grid)
-    corner(frame,8)
-    create("TextLabel",{Text=name,Font=Enum.Font.GothamBold,TextSize=11,TextColor3=colors.Muted,Size=UDim2.new(1,0,0,18),
-        Position=UDim2.fromOffset(0,4),BackgroundTransparency=1},frame)
+local function card(name,color,order,icon)
+    local frame=create("Frame",{Name=name,BackgroundColor3=colors.Card,BackgroundTransparency=0.38,LayoutOrder=order,ZIndex=3},grid)
+    corner(frame,8);stroke(frame,colors.Sakura,0.72,1)
+    create("UIGradient",{Rotation=90,Color=ColorSequence.new({
+        ColorSequenceKeypoint.new(0,Color3.fromRGB(255,235,248)),
+        ColorSequenceKeypoint.new(1,Color3.fromRGB(200,145,190))})},frame)
+    create("TextLabel",{Text=(icon and (icon.." ") or "")..name,Font=Enum.Font.GothamBold,TextSize=11,TextColor3=colors.Muted,Size=UDim2.new(1,0,0,18),
+        Position=UDim2.fromOffset(0,4),BackgroundTransparency=1,ZIndex=3},frame)
     return create("TextLabel",{Name=name.."Value",Text="?",Font=Enum.Font.GothamBold,TextSize=16,TextColor3=color,Size=UDim2.new(1,0,0,28),
-        Position=UDim2.fromOffset(0,22),BackgroundTransparency=1},frame)
+        Position=UDim2.fromOffset(0,22),BackgroundTransparency=1,ZIndex=3},frame)
 end
-local bounty,time,kills,earned=card("BOUNTY",colors.Gold,1),card("TIME",colors.White,2),card("KILLS",colors.Red,3),card("EARNED",colors.Green,4)
+local bounty,time,kills,earned=card("BOUNTY",colors.Gold,1,"✦"),card("TIME",colors.White,2,"✧"),card("KILLS",colors.Red,3,"❀"),card("EARNED",colors.Green,4,"✿")
 local api,connections,thread,destroyed={}, {},nil,false
 local camera,viewportConnection,dragInput,dragStart,startPos,dragFrame
 local function connect(signal,callback) connections[#connections+1]=signal:Connect(callback) end
+for _,btn in ipairs({debugButton,skipButton,resetButton}) do
+    connect(btn.MouseEnter,function() btn.BackgroundTransparency=0.68 end)
+    connect(btn.MouseLeave,function() btn.BackgroundTransparency=0.82 end)
+end
+connect(game:GetService("RunService").RenderStepped,function(dt)
+    if destroyed or not gui.Parent then return end
+    local t=os.clock()
+    hudStrokeGrad.Rotation=(t*32)%360
+    for _,p in ipairs(petals) do
+        p.Y=p.Y+p.VY*dt
+        p.X=p.X+p.VX*dt+math.sin(t*2.4+p.Phase)*0.02*dt
+        if p.Y > 1.15 then p.Y=-0.12; p.X=(p.X+0.27)%1 end
+        if p.X > 1.1 then p.X=-0.1 elseif p.X < -0.1 then p.X=1.1 end
+        p.Obj.Position=UDim2.fromScale(p.X,p.Y)
+        p.Obj.Rotation=(p.Obj.Rotation+p.Spin*dt)%360
+    end
+    for _,s in ipairs(sparkles) do
+        s.Obj.TextTransparency=0.52+0.34*math.sin(t*s.Speed+s.Phase)
+    end
+end)
 local debugOpen=false
 local windows,handles,details,sections,moved={},{},{},{},{}
 for i=1,2 do
     windows[i]=create("Frame",{Name=i == 1 and "DebugPanel" or "DebugPanelRight",Visible=false,
         AnchorPoint=Vector2.new(i-1,0),Position=UDim2.new(i-1,i == 1 and 12 or -12,0,12),Size=UDim2.fromOffset(500,850),
-        BackgroundColor3=colors.Bg,BackgroundTransparency=0.03,BorderSizePixel=0,Active=true},gui)
-    corner(windows[i],6)
+        BackgroundColor3=colors.Bg,BackgroundTransparency=0.05,BorderSizePixel=0,Active=true},gui)
+    corner(windows[i],8);stroke(windows[i],colors.Border,0.55,1.2)
     handles[i]=create("Frame",{Name="DebugHandle"..i,Position=UDim2.fromOffset(0,0),
         Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,Active=true},windows[i])
 end
@@ -5185,7 +5250,7 @@ function api:Destroy()
     if viewportConnection then viewportConnection:Disconnect();viewportConnection=nil end
     gui:Destroy()
     if env.AutoBountyTestUI == self then env.AutoBountyTestUI=nil end
-    if _G.CuogPahmHubInstance == self then _G.CuogPahmHubInstance=nil end
+    if _G.CuongDZHubInstance == self then _G.CuongDZHubInstance=nil end
 end
 local function availableSize()
     local size=gui.AbsoluteSize
@@ -5409,7 +5474,7 @@ connect(skipButton.Activated,function()
     local state=env.AutoBounty
     if state and type(state.SkipTarget) == "function" then state:SkipTarget();refreshDebug() end
 end)
-env.AutoBountyTestUI=api;_G.CuogPahmHubInstance=api
+env.AutoBountyTestUI=api;_G.CuongDZHubInstance=api
 thread=task.defer(function()
     while not destroyed and gui.Parent do
         local state=env.AutoBounty or {}
