@@ -51,9 +51,7 @@ local team = config.SelectTeam
 if team == nil then team = "Pirates" end
 assert(team == "Pirates" or team == "Marines", "Team must be Pirates or Marines")
 repeat task.wait() until game:IsLoaded() and game:GetService("Players").LocalPlayer and game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
-local createCombo = (function()
-local createNativeGun=(function()
-local createAim=(function()
+local createGunAim=(function()
 return function(provider,allowed)
 local ENV = type(getgenv) == "function" and getgenv() or _G
 local Players = game:GetService("Players")
@@ -406,6 +404,9 @@ Aim.Config.IsAllowedTarget = allowed
 return Aim
 end
 end)()
+local createCombo = (function()
+local createNativeGun=(function()
+local createAim=createGunAim
 return function(player,state)
     local storage=game:GetService("ReplicatedStorage")
     local api,util,controller,aim={NextAttempt=0},nil,nil,nil
@@ -900,6 +901,42 @@ return function(players, storage, state, movement, config, makeSkillState)
         return false,nil,"ACK WAIT: " .. tool.Name .. " " .. candidate.Key
     end
     local dodgeGun=createDodgeGun(player,state,config,movement,getTool,blocked,createNativeGun)
+    local idleGun,nextGunM1=nil,0
+    local function tryIdleGunM1(character,target,part,root,humanoid,enemy,enemyHum,allowed)
+        if config.UseM1Gun == false then return false end
+        local guns=config.Skills and config.Skills.Gun
+        if guns and guns.Enable == false then return false end
+        local gunTool=getTool("Gun",guns and type(guns.Tool) == "string" and guns.Tool or nil)
+        if not gunTool then return false end
+        if gunTool.Name ~= "Venom Bow" and config.UseM1Gun ~= true then return false end
+        if os.clock() < nextGunM1 then return false end
+        nextGunM1=os.clock()+0.25
+        idleGun=idleGun or createNativeGun(player,state)
+        if os.clock() < idleGun.NextAttempt then return false end
+        local data=idleGun:GetData(gunTool)
+        if not data then return false end
+        local dist=(part.Position-root.Position).Magnitude
+        if dist <= 10 or dist >= math.max(60,data.Range-20) or dist > data.Range then return false end
+        local shotsLeft=tonumber(gunTool:GetAttribute("LocalShotsLeft"))
+        if shotsLeft and shotsLeft < 1 then return false end
+        if gunTool.Parent ~= character then
+            humanoid:EquipTool(gunTool)
+            local deadline=os.clock()+0.35
+            repeat task.wait(0.02) until not allowed() or gunTool.Parent == character or os.clock() >= deadline
+        end
+        if gunTool.Parent ~= character or not allowed() then return false end
+        local fired,reason=idleGun:TryFire(gunTool,{
+            Target=target,Character=enemy,Own=character,Root=root,Part=part,
+            Valid=allowed,Ready=function() return allowed() and not blocked(character) end
+        })
+        debug.M1Status=reason
+        if fired then
+            debug.M1Requests=(debug.M1Requests or 0)+1;debug.M1Tool,debug.M1At=gunTool.Name,os.clock()
+            status("M1 GUN: "..gunTool.Name)
+            return true
+        end
+        return false
+    end
     local function tryIdleM1(plan)
         if config.UseM1 == false then debug.M1Status="OFF";return end
         local character,target=player.Character,state.Target
@@ -929,6 +966,8 @@ return function(players, storage, state, movement, config, makeSkillState)
                 tool=tool or item
             end
         end
+        local dist=(root.Position-part.Position).Magnitude
+        if (not tool or dist > 22) and tryIdleGunM1(character,target,part,root,humanoid,enemy,enemyHum,allowed) then return end
         if not tool or tool.Enabled == false then return end
         local m1Delay=tonumber(config.M1Delay) or 0.25
         nextM1=os.clock()+m1Delay
@@ -1070,6 +1109,7 @@ return function(players, storage, state, movement, config, makeSkillState)
     function api:Stop()
         stopped = true
         dodgeGun:Stop()
+        if idleGun then idleGun:Destroy(); idleGun = nil end
         handoff=nil
         state.Casting, state.NativeSkillMotion = false, false
         if worker then pcall(task.cancel, worker); worker = nil end
@@ -4944,7 +4984,7 @@ return function(players, storage, world, state, config, sea, movement)
     local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
-    local combatController, lodPart, lastLoggedStatus, regAttack, regHit = nil, nil, nil, nil, nil
+    local combatController, lodPart, lastLoggedStatus, regAttack, regHit, gunAim, combatUtil = nil, nil, nil, nil, nil, nil, nil
     local auraModel, auraHp, auraDropAt, auraLogAt = nil, nil, 0, 0
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
     local function setStatus(text)
@@ -5252,6 +5292,112 @@ return function(players, storage, world, state, config, sea, movement)
             end)
         end
     end
+    local function getCombatUtil()
+        if combatUtil then return combatUtil end
+        local mods = storage:FindFirstChild("Modules")
+        local cu = mods and mods:FindFirstChild("CombatUtil")
+        if cu then
+            local ok, val = pcall(require, cu)
+            if ok and type(val) == "table" then combatUtil = val end
+        end
+        return combatUtil
+    end
+    local function fireVenomBowAimed(player, char, hum, venomTool, mastery, targetModel, targetRoot)
+        if not venomTool or not char or not hum or hum.Health <= 0 or not targetRoot or not targetRoot.Parent then return end
+        if venomTool.Parent ~= char then
+            hum:EquipTool(venomTool)
+            task.wait(0.08)
+            if stopped or player.Character ~= char or venomTool.Parent ~= char then return end
+        end
+        local myRoot = char:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return end
+        state.VenomAimModel, state.VenomAimPart = targetModel, targetRoot
+        if not gunAim and type(createGunAim) == "function" then
+            gunAim = createGunAim(
+                function()
+                    if not stopped and state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent then
+                        return state.VenomAimModel or state.VenomAimPart, state.VenomAimPart
+                    end
+                end,
+                function() return true end
+            )
+            if gunAim then
+                gunAim.Config.CheckLineOfSight = false
+                gunAim.Config.CheckProtection = false
+            end
+        end
+        if os.clock() >= nextAttackAt then
+            local delaySec = tonumber(config.PvEM1Delay) or 0.4
+            nextAttackAt = os.clock() + delaySec
+            local reloading = venomTool:GetAttribute("IsReloading_Client") == true or venomTool.Enabled == false
+            local shotsLeft = tonumber(venomTool:GetAttribute("LocalShotsLeft"))
+            local canShoot = not reloading and (shotsLeft == nil or shotsLeft >= 1)
+            if canShoot then
+                if not combatController then
+                    local folder = storage:FindFirstChild("Controllers")
+                    local mod = folder and folder:FindFirstChild("CombatController")
+                    if mod then
+                        local ok, ctrl = pcall(require, mod)
+                        if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
+                    end
+                end
+                if combatController then
+                    local cu = getCombatUtil()
+                    local data = cu and type(cu.GetWeaponData) == "function" and type(cu.GetWeaponName) == "function"
+                        and cu:GetWeaponData(cu:GetWeaponName(venomTool)) or nil
+                    local usedHook = false
+                    local pending
+                    if gunAim and type(data) == "table" and (data.ShootType == "HitscanSingleShot" or data.ShootType == "Custom") then
+                        gunAim:SetEnabled(true)
+                        local st = gunAim:GetStatus()
+                        local hookReady = st.Active and ((data.ShootType == "Custom" and st.CustomHookInstalled)
+                            or (data.ShootType == "HitscanSingleShot" and st.HookInstalled))
+                        if hookReady then
+                            local point = gunAim:_Resolve({HRP = myRoot, origin = myRoot.Position}, data)
+                            if point then
+                                pending = {
+                                    Thread = coroutine.running(),
+                                    Data = data,
+                                    Valid = function()
+                                        return not stopped and state.VenomBusy and player.Character == char
+                                            and targetRoot and targetRoot.Parent ~= nil
+                                    end,
+                                }
+                                gunAim._nativeShot = pending
+                                usedHook = true
+                            end
+                        end
+                    end
+                    local getId, setId = getthreadidentity or getidentity, setthreadidentity or setidentity
+                    local prev, changed
+                    if type(getId) == "function" and type(setId) == "function" then
+                        local ok, val = pcall(getId)
+                        if ok and type(val) == "number" and val ~= 2 then prev = val; setId(2); changed = true end
+                    end
+                    pcall(combatController.Attack, combatController, venomTool, {UserInputType = Enum.UserInputType.MouseButton1})
+                    if changed then pcall(setId, prev) end
+                    if gunAim then
+                        if gunAim._nativeShot == pending then gunAim._nativeShot = nil end
+                        gunAim:SetEnabled(false)
+                    end
+                    if not usedHook and data then
+                        state.VenomAimPart = targetRoot
+                    end
+                end
+            end
+        end
+        if inputOk and os.clock() >= nextSkillAt then
+            nextSkillAt = os.clock() + 0.65
+            local keyToPress = (mastery >= 100 and math.floor(os.clock()) % 2 == 0) and Enum.KeyCode.X or (mastery >= 1 and Enum.KeyCode.Z or nil)
+            if keyToPress then
+                pcall(function()
+                    input:SendKeyEvent(true, keyToPress, false, game)
+                    task.wait(0.06)
+                    input:SendKeyEvent(false, keyToPress, false, game)
+                end)
+            end
+        end
+    end
     local function killAuraTool(player, char, hum, melee, targetModel, targetRoot, targetHum)
         if not melee or not char or not hum or hum.Health <= 0 or not targetModel or not targetRoot or not targetHum then return false end
         if melee.Parent ~= char then
@@ -5376,7 +5522,7 @@ return function(players, storage, world, state, config, sea, movement)
     local function findMasteryMob(ownPos)
         local enemies = world:FindFirstChild("Enemies")
         if not enemies then return end
-        if sea == 3 and (ownPos - HAUNTED_CASTLE_POS).Magnitude > 1800 then
+        if sea == 3 and (ownPos - HAUNTED_CASTLE_POS).Magnitude > 1200 then
             return nil, nil, nil
         end
         local best, bestRoot, bestHum, bestDist = nil, nil, nil, math.huge
@@ -5386,7 +5532,7 @@ return function(players, storage, world, state, config, sea, movement)
             if mRoot and mHum and mHum.Health > 0 and mHum.MaxHealth < 90000
                 and not npc:GetAttribute("IsBoss") and not npc.Name:find("Boss")
                 and npc.Name ~= "Hydra Leader" and npc.Name ~= "Island Empress" then
-                if sea ~= 3 or (mRoot.Position - HAUNTED_CASTLE_POS).Magnitude <= 1800 then
+                if sea ~= 3 or (mRoot.Position - HAUNTED_CASTLE_POS).Magnitude <= 1200 then
                     local d = (mRoot.Position - ownPos).Magnitude
                     if d < bestDist then best, bestRoot, bestHum, bestDist = npc, mRoot, mHum, d end
                 end
@@ -5417,7 +5563,8 @@ return function(players, storage, world, state, config, sea, movement)
     end
     local function finish()
         clearLod()
-        state.VenomMoveGoal, state.VenomAimPart = nil, nil
+        if gunAim and not gunAim._destroyed then gunAim:Destroy(); gunAim = nil end
+        state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
         state.VenomHop, state.VenomNeedHop, state.HopEscape = false, false, false
         state.VenomBusy = false
         if movement and movement.Release then movement:Release() end
@@ -5456,7 +5603,7 @@ return function(players, storage, world, state, config, sea, movement)
                             task.wait(0.2)
                         else
                             ensureStats(player)
-                            local targetMastery = tonumber(config.VenomTargetMastery) or 100
+                            local targetMastery = tonumber(config.VenomTargetMastery) or 250
                             local mastery = getMastery(venomTool)
                             state.VenomMastery = mastery
                             if mastery >= targetMastery then
@@ -5464,28 +5611,48 @@ return function(players, storage, world, state, config, sea, movement)
                                 finish()
                                 return
                             end
-                            setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
+                            local data = player:FindFirstChild("Data")
+                            local lvlObj = data and data:FindFirstChild("Level")
+                            local lvl = lvlObj and tonumber(lvlObj.Value) or 0
+                            if sea ~= 3 and lvl >= 1500 then
+                                state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
+                                setStatus("TRAVEL SEA 3 (HAUNTED)")
+                                if os.clock() >= nextTravelAt then
+                                    nextTravelAt = os.clock() + 3
+                                    local comm = getCommF()
+                                    if comm then pcall(function() comm:InvokeServer("TravelZou") end) end
+                                end
+                                task.wait(0.3)
+                                return
+                            end
                             local mob, mobRoot, mobHum = findMasteryMob(root.Position)
                             if not mob then
-                                if sea == 3 then ensureLod(HAUNTED_CASTLE_POS) end
-                                state.VenomAimPart = nil
+                                if sea == 3 then
+                                    ensureLod(HAUNTED_CASTLE_POS)
+                                    local distHC = (root.Position - HAUNTED_CASTLE_POS).Magnitude
+                                    setStatus(distHC > 1200 and string.format("GO HAUNTED (%dm)", math.floor(distHC / 2000) * 2000) or string.format("WAIT MOB (%d/%d)", mastery, targetMastery))
+                                else
+                                    setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
+                                end
+                                state.VenomAimPart, state.VenomAimModel = nil, nil
                                 state.VenomMoveGoal = MOB_FALLBACK[sea] or MOB_FALLBACK[3]
                             else
                                 clearLod()
+                                setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                                 bringMobs(player, mob, mobRoot)
-                                state.VenomAimPart = mobRoot
+                                state.VenomAimModel, state.VenomAimPart = mob, mobRoot
                                 local melee = getMeleeTool(player)
                                 local ratio = mobHum.Health / math.max(1, mobHum.MaxHealth)
                                 local m1Range = tonumber(config.KillAuraRange) or tonumber(config.M1Range) or 60
-                                if ratio > 0.28 and mobHum.Health > 2500 and melee then
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(3.5, 9, 3.5)
+                                if ratio > 0.45 and mobHum.Health > 5500 and melee then
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(3.5, 11, 3.5)
                                     if (root.Position - mobRoot.Position).Magnitude <= m1Range then
                                         killAuraTool(player, char, hum, melee, mob, mobRoot, mobHum)
                                     end
                                 else
-                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(0, 16, 0)
-                                    if (root.Position - mobRoot.Position).Magnitude <= 45 then
-                                        attackTool(player, char, hum, venomTool, mastery >= 1, mob, mobRoot)
+                                    state.VenomMoveGoal = mobRoot.Position + Vector3.new(4, 15, 4)
+                                    if (root.Position - mobRoot.Position).Magnitude <= 55 then
+                                        fireVenomBowAimed(player, char, hum, venomTool, mastery, mob, mobRoot)
                                     end
                                 end
                             end
@@ -5582,7 +5749,8 @@ return function(players, storage, world, state, config, sea, movement)
         if worker and worker ~= coroutine.running() then pcall(task.cancel, worker) end
         worker = nil
         clearLod()
-        state.VenomMoveGoal, state.VenomAimPart, state.VenomHop = nil, nil, false
+        if gunAim and not gunAim._destroyed then gunAim:Destroy(); gunAim = nil end
+        state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel, state.VenomHop = nil, nil, nil, false
     end
     return api
 end
