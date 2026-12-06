@@ -930,7 +930,7 @@ return function(players, storage, state, movement, config, makeSkillState)
             end
         end
         if not tool or tool.Enabled == false then return end
-        nextM1=os.clock()+0.15
+        nextM1=os.clock()+3
         if not combatController then
             local folder=storage:FindFirstChild("Controllers")
             local module=folder and folder:FindFirstChild("CombatController")
@@ -966,7 +966,7 @@ return function(players, storage, state, movement, config, makeSkillState)
             if not restored then error("M1 identity restore failed: "..tostring(err),0) end
         end
         debug.M1Status=not ok and "M1 ERROR: "..tostring(result):sub(-70) or result == false and "M1 NATIVE WAIT" or "M1 REQUESTED"
-        if not ok then nextM1=os.clock()+0.5 end
+        if not ok then nextM1=os.clock()+3 end
         if ok and result ~= false then
             debug.M1Requests=(debug.M1Requests or 0)+1;debug.M1Tool,debug.M1At=tool.Name,os.clock()
             status("M1: "..tool.Name)
@@ -2216,7 +2216,7 @@ return function(runService, world, players, state, validTarget, routing, positio
         if state.Trace then state.Trace("Movement","PORTAL SCOPE / DODGE / ATTACK") end
         if state.UpdatePortalScope then state:UpdatePortalScope() end
         state.Dodge:Update()
-        if state.UpdateAttack then state:UpdateAttack() end
+        if not state.VenomBusy and state.UpdateAttack then state:UpdateAttack() end
         local data = player and player:FindFirstChild("Data")
         local level = data and data:FindFirstChild("Level")
         local value = level and tonumber(level.Value)
@@ -3842,6 +3842,18 @@ return function(player,storage,state,config,prepare,recover)
             task.wait(0.1)
         end
     end
+    function api:SetAutoExec(enabled)
+        config.AutoReExec=enabled == true
+        config.AutoExec=enabled == true
+        if config.AutoReExec then
+            pcall(queueResume)
+        else
+            state.HopResume="OFF"
+            local writeFn=type(writefile) == "function" and writefile or type(env.writefile) == "function" and env.writefile
+            if writeFn then pcall(writeFn,runtimeFile,"") end
+        end
+        return config.AutoReExec
+    end
     function api:Start()
         if stopped or worker then return end
         pcall(queueResume)
@@ -4906,14 +4918,22 @@ return function(players, storage, world, state, config, sea, movement)
     }
     local invCache, invCheckedAt, invError = nil, 0, false
     local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt = 0, 0, 0, 0, 0
-    local refundBlocked, statsDone, statsCapped = false, false, false
-    local combatController, lodPart = nil, nil
+    local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
+    local combatController, lodPart, lastLoggedStatus = nil, nil, nil
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
+    local function setStatus(text)
+        state.VenomStatus = text
+        if lastLoggedStatus ~= text then
+            lastLoggedStatus = text
+            pcall(print, "[CuongDZ Venom]", text)
+        end
+    end
     if config.AutoVenomBow == false then
         state.VenomBusy, state.VenomStatus, state.VenomHop, state.VenomNeedHop = false, "DISABLED", false, false
         return {Start = function() end, Stop = function() end}
     end
-    state.VenomBusy, state.VenomStatus, state.VenomHop, state.VenomNeedHop = true, "WAIT READY", false, false
+    state.VenomBusy, state.VenomHop, state.VenomNeedHop = true, false, false
+    setStatus("WAIT READY")
     local function clearLod()
         if lodPart then pcall(lodPart.Destroy, lodPart); lodPart = nil end
     end
@@ -4994,15 +5014,16 @@ return function(players, storage, world, state, config, sea, movement)
         if not data or not stats or not pointsObj then return false end
         local sword, fruit = readStat(stats, "Sword"), readStat(stats, "Demon Fruit")
         local points = tonumber(pointsObj.Value) or 0
-        if (sword > 0 or fruit > 0) and not refundBlocked then
+        if (sword > 1 or fruit > 1) and not refundBlocked and not refundAttempted then
             local fragsObj = data:FindFirstChild("Fragments")
             local frags = fragsObj and tonumber(fragsObj.Value) or 0
             if frags >= 2500 then
                 if os.clock() < nextStatAt then return false end
                 nextStatAt = os.clock() + 1.5
+                refundAttempted = true
                 local comm = getCommF()
                 if comm then
-                    state.VenomStatus = "REFUND STATS"
+                    setStatus("REFUND STATS")
                     pcall(function() comm:InvokeServer("BlackbeardReward", "Refund", "2") end)
                     task.wait(0.35)
                     sword, fruit = readStat(stats, "Sword"), readStat(stats, "Demon Fruit")
@@ -5010,14 +5031,14 @@ return function(players, storage, world, state, config, sea, movement)
                 end
             else
                 refundBlocked = true
-                state.VenomStatus = "LOW FRAG (<2500)"
+                setStatus("LOW FRAG (<2500)")
             end
         end
         if points > 0 and not statsCapped and os.clock() >= nextStatAt then
             nextStatAt = os.clock() + 0.8
             local comm = getCommF()
             if comm then
-                state.VenomStatus = "SET STATS (MELEE/DEF/GUN)"
+                setStatus("SET STATS (MELEE/DEF/GUN)")
                 local melee, defense, gun = readStat(stats, "Melee"), readStat(stats, "Defense"), readStat(stats, "Gun")
                 local total = melee + defense + gun + points
                 local each = math.floor(total / 3)
@@ -5047,7 +5068,7 @@ return function(players, storage, world, state, config, sea, movement)
         end
         points = tonumber(pointsObj.Value) or 0
         sword, fruit = readStat(stats, "Sword"), readStat(stats, "Demon Fruit")
-        if (sword == 0 and fruit == 0 or refundBlocked) and (points == 0 or statsCapped) then
+        if (sword <= 1 and fruit <= 1 or refundBlocked or refundAttempted) and (points == 0 or statsCapped) then
             statsDone = true
             return true
         end
@@ -5061,7 +5082,7 @@ return function(players, storage, world, state, config, sea, movement)
             if stopped or player.Character ~= char or tool.Parent ~= char then return end
         end
         if os.clock() >= nextAttackAt then
-            nextAttackAt = os.clock() + 0.14
+            nextAttackAt = os.clock() + 3
             if not combatController then
                 local folder = storage:FindFirstChild("Controllers")
                 local mod = folder and folder:FindFirstChild("CombatController")
@@ -5157,17 +5178,19 @@ return function(players, storage, world, state, config, sea, movement)
         if stopped or worker or not state.VenomBusy then return end
         worker = task.defer(function()
             while not stopped and state.VenomBusy do
-                local player = players.LocalPlayer
-                local char = player and player.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if not state.Ready or state.HopBusy or state.HopEscape or not root or not hum or hum.Health <= 0 then
-                    state.VenomMoveGoal, state.VenomAimPart = nil, nil
-                    task.wait(0.15)
-                else
+                local ok, err = pcall(function()
+                    local player = players.LocalPlayer
+                    local char = player and player.Character
+                    local root = char and char:FindFirstChild("HumanoidRootPart")
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if not state.Ready or state.HopBusy or state.HopEscape or not root or not hum or hum.Health <= 0 then
+                        state.VenomMoveGoal, state.VenomAimPart = nil, nil
+                        task.wait(0.15)
+                        return
+                    end
                     local owned, venomTool = hasVenomBow(player)
                     if owned == nil then
-                        state.VenomStatus = "CHECK INVENTORY..."
+                        setStatus("CHECK INVENTORY...")
                         state.VenomMoveGoal, state.VenomAimPart = nil, nil
                         task.wait(0.25)
                     elseif owned == true then
@@ -5175,7 +5198,7 @@ return function(players, storage, world, state, config, sea, movement)
                         state.VenomNeedHop, state.VenomHop = false, false
                         fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
                         if not venomTool then
-                            state.VenomStatus = "EQUIP VENOM BOW"
+                            setStatus("EQUIP VENOM BOW")
                             state.VenomMoveGoal, state.VenomAimPart = nil, nil
                             if os.clock() >= nextLoadAt then
                                 nextLoadAt = os.clock() + 1.2
@@ -5189,11 +5212,11 @@ return function(players, storage, world, state, config, sea, movement)
                             local mastery = getMastery(venomTool)
                             state.VenomMastery = mastery
                             if mastery >= targetMastery then
-                                state.VenomStatus = "DONE (" .. tostring(mastery) .. ")"
+                                setStatus("DONE (" .. tostring(mastery) .. ") -> BOUNTY")
                                 finish()
-                                break
+                                return
                             end
-                            state.VenomStatus = string.format("FARM MASTERY %d/%d", mastery, targetMastery)
+                            setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                             local mob, mobRoot, mobHum = findMasteryMob(root.Position)
                             if not mob then
                                 state.VenomAimPart = nil
@@ -5225,10 +5248,10 @@ return function(players, storage, world, state, config, sea, movement)
                             local lvl = lvlObj and tonumber(lvlObj.Value) or 0
                             state.VenomMoveGoal, state.VenomAimPart = nil, nil
                             if lvl < 1500 then
-                                state.VenomStatus = "NEED LV 1500+ (SEA 3)"
+                                setStatus("NEED LV 1500+ (SEA 3)")
                                 task.wait(1)
                             else
-                                state.VenomStatus = "TRAVEL SEA 3"
+                                setStatus("TRAVEL SEA 3")
                                 if os.clock() >= nextTravelAt then
                                     nextTravelAt = os.clock() + 3
                                     local comm = getCommF()
@@ -5242,7 +5265,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 clearLod()
                                 fightingBoss, bossMissingAt, checkStartAt = true, nil, nil
                                 state.VenomHop = false
-                                state.VenomStatus = inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS"
+                                setStatus(inWs and "FIGHT HYDRA BOSS" or "GO TO HYDRA BOSS")
                                 state.VenomAimPart = bossRoot
                                 state.VenomMoveGoal = bossRoot.Position + Vector3.new(0, inWs and 12 or 20, 0)
                                 if inWs and (root.Position - bossRoot.Position).Magnitude <= 45 then
@@ -5253,24 +5276,24 @@ return function(players, storage, world, state, config, sea, movement)
                             elseif fightingBoss then
                                 fightingBoss = false
                                 state.VenomMoveGoal, state.VenomAimPart = nil, nil
-                                state.VenomStatus = "CHECK DROP..."
+                                setStatus("CHECK DROP...")
                                 task.wait(1.5)
                                 invCache, invCheckedAt = nil, 0
                                 local gotBow = hasVenomBow(player)
                                 if gotBow == false then
-                                    state.VenomStatus = "NO DROP -> HOP"
+                                    setStatus("NO DROP -> HOP")
                                     state.VenomHop = true
                                 end
                             else
                                 ensureLod(HYDRA_BOSS_POS)
                                 state.VenomAimPart = nil
                                 state.VenomMoveGoal = HYDRA_BOSS_POS + Vector3.new(0, 22, 0)
-                                state.VenomStatus = "CHECK HYDRA BOSS"
+                                setStatus("CHECK HYDRA BOSS")
                                 checkStartAt = checkStartAt or os.clock()
                                 if (root.Position - HYDRA_BOSS_POS).Magnitude <= 350 or os.clock() - checkStartAt >= 12 then
                                     bossMissingAt = bossMissingAt or os.clock()
                                     if os.clock() - bossMissingAt >= 2 then
-                                        state.VenomStatus = "NO HYDRA -> HOP"
+                                        setStatus("NO HYDRA -> HOP")
                                         state.VenomHop = true
                                     end
                                 end
@@ -5278,6 +5301,11 @@ return function(players, storage, world, state, config, sea, movement)
                             end
                         end
                     end
+                end)
+                if not ok then
+                    warn("[CuongDZ Venom ERROR]", err)
+                    setStatus("ERROR: " .. tostring(err):sub(1, 50))
+                    task.wait(0.5)
                 end
             end
             worker = nil
@@ -5416,6 +5444,12 @@ return function(team, config, createCombo, makeSkillState)
         end
     end)
     hop:Start()
+    function api:SetAutoExec(enabled)
+        config.AutoReExec = enabled == true
+        config.AutoExec = enabled == true
+        if hop and type(hop.SetAutoExec) == "function" then return hop:SetAutoExec(enabled) end
+        return config.AutoReExec
+    end
     function api:Stop()
         stopped, self.Ready, self.PvpEnabling = true, false, false
         self.Trace("Main","STOPPED")
@@ -5555,7 +5589,7 @@ local function stroke(parent,color,transparency,thickness)
     return create("UIStroke",{Color=color or colors.Border,Transparency=transparency or 0.55,Thickness=thickness or 1.2},parent)
 end
 local gui=create("ScreenGui",{Name="CuongDZHubUI",ResetOnSpawn=false,DisplayOrder=100,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},parent)
-local hud=create("CanvasGroup",{Name="HUD",Size=UDim2.fromOffset(560,105),AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,16),
+local hud=create("CanvasGroup",{Name="HUD",Size=UDim2.fromOffset(620,105),AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,16),
     BackgroundColor3=colors.Bg,BackgroundTransparency=1,BorderSizePixel=0,Active=true},gui)
 corner(hud,14)
 local bgFill=create("Frame",{Name="BgFill",Size=UDim2.fromScale(1,1),BackgroundColor3=colors.Bg,BackgroundTransparency=0.12,BorderSizePixel=0,ZIndex=0},hud)
@@ -5624,6 +5658,10 @@ local resetButton=create("TextButton",{Name="ResetStats",Text="RESET",Font=Enum.
     Size=UDim2.fromOffset(62,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-232,0.5,0),
     BackgroundColor3=colors.Gold,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
 corner(resetButton,10);stroke(resetButton,colors.Gold,0.55,1)
+local autoExecButton=create("TextButton",{Name="AutoExecToggle",Text="AUTO: ON",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Pink,
+    Size=UDim2.fromOffset(76,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-302,0.5,0),
+    BackgroundColor3=colors.Pink,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
+corner(autoExecButton,10);local autoExecStroke=stroke(autoExecButton,colors.Pink,0.55,1)
 local grid=create("Frame",{Size=UDim2.new(1,-24,0,56),Position=UDim2.fromOffset(12,38),BackgroundTransparency=1,ZIndex=3},hud)
 create("UIGridLayout",{CellSize=UDim2.new(0.24,0,1,0),CellPadding=UDim2.new(0.013,0,0,0),SortOrder=Enum.SortOrder.LayoutOrder},grid)
 local function card(name,color,order,icon)
@@ -5641,7 +5679,7 @@ local bounty,time,kills,earned=card("BOUNTY",colors.Gold,1,"✦"),card("TIME",co
 local api,connections,thread,destroyed={}, {},nil,false
 local camera,viewportConnection,dragInput,dragStart,startPos,dragFrame
 local function connect(signal,callback) connections[#connections+1]=signal:Connect(callback) end
-for _,btn in ipairs({debugButton,skipButton,resetButton}) do
+for _,btn in ipairs({debugButton,skipButton,resetButton,autoExecButton}) do
     connect(btn.MouseEnter,function() btn.BackgroundTransparency=0.68 end)
     connect(btn.MouseLeave,function() btn.BackgroundTransparency=0.82 end)
 end
@@ -5719,7 +5757,7 @@ local function contain(window,viewport)
 end
 local function updateScale()
     local viewport=availableSize()
-    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25),math.max(0.1,(viewport.X-24)/560)) or 1
+    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25),math.max(0.1,(viewport.X-24)/620)) or 1
     local top=12
     for i,window in ipairs(windows) do
         local limit=i == 1 and 670 or 380
@@ -5920,11 +5958,32 @@ connect(resetButton.Activated,function()
     webhook:Reset()
     time.Text,kills.Text,earned.Text="00:00:00","0","+0"
 end)
+local function syncAutoExec()
+    local cfg=env.Config
+    local on=not (cfg and (cfg.AutoReExec == false or cfg.AutoExec == false))
+    autoExecButton.Text=on and "AUTO: ON" or "AUTO: OFF"
+    local c=on and colors.Pink or colors.Muted
+    autoExecButton.TextColor3=c
+    autoExecButton.BackgroundColor3=on and colors.Pink or colors.Card
+    autoExecStroke.Color=c
+end
+syncAutoExec()
+connect(autoExecButton.Activated,function()
+    local cfg=env.Config
+    local current=not (cfg and (cfg.AutoReExec == false or cfg.AutoExec == false))
+    local nextVal=not current
+    if type(cfg) == "table" then cfg.AutoReExec,cfg.AutoExec=nextVal,nextVal end
+    local state=env.AutoBounty
+    if state and type(state.SetAutoExec) == "function" then state:SetAutoExec(nextVal) end
+    syncAutoExec()
+    refreshDebug()
+end)
 connect(skipButton.Activated,function()
     local state=env.AutoBounty
     if state and type(state.SkipTarget) == "function" then state:SkipTarget();refreshDebug() end
 end)
 env.AutoBountyTestUI=api;_G.CuongDZHubInstance=api
+pcall(print,"[CuongDZ] UI Loaded")
 thread=task.defer(function()
     while not destroyed and gui.Parent do
         local state=env.AutoBounty or {}
@@ -5942,6 +6001,7 @@ thread=task.defer(function()
         live.Text=webhook.Status == "STOPPED" and "STOP" or state.VenomBusy and "VENOM" or state.Ready and "LIVE" or "WAIT"
         local color=live.Text == "LIVE" and colors.Green or live.Text == "VENOM" and colors.Pink or live.Text == "STOP" and colors.Muted or colors.Gold
         live.TextColor3,badge.BackgroundColor3,badgeDot.BackgroundColor3,dot.BackgroundColor3=color,color,color,color
+        syncAutoExec()
         refreshDebug()
         task.wait(0.3)
     end
