@@ -947,7 +947,7 @@ return function(players, storage, state, movement, config, makeSkillState)
         local enemyHum=enemy and enemy:FindFirstChildOfClass("Humanoid")
         local function allowed()
             return not stopped and config.UseM1 ~= false and state.Ready and (state.AttackMode or "Skill") == "Skill"
-                and not state.Casting and not state.NativeSkillMotion and not state.HopEscape and not state.HopBusy
+                and not state.Casting and not state.NativeSkillMotion and not state.HopEscape and not state.HopBusy and not state.HealthRetreat
                 and not state.V4Busy and not state.TravelBusy and not state.PortalHold and not state.TargetInPortalX
                 and not state.PvpEnabling and player:GetAttribute("PvpDisabled") ~= true
                 and not (state.Dodge and state.Dodge:IsBusy()) and not state.DodgeBusy and not state.DodgeLocked
@@ -2264,15 +2264,26 @@ return function(runService, world, players, state, validTarget, routing, positio
                 if not deathHandled and enemy and (state.InCombat or os.clock()-enemyAt < 8) then
                     state.SkippedTargets[enemy.UserId],state.LastSkipped = true,enemy.Name
                 end
+                state.HealthRetreat = false
                 deathHandled = true
             elseif state.Ready then
                 if state.Target and (state.Casting or state.InCombat) then enemy,enemyAt = state.Target,os.clock() end
-                if myHumanoid.Health < config.LowHp and not state.HealthRetreat then
+                local maxHp = tonumber(myHumanoid.MaxHealth) or 0
+                local lowThreshold = config.LowHp or 0
+                if maxHp > 0 and lowThreshold >= maxHp * 0.9 then
+                    lowThreshold = maxHp * 0.4
+                end
+                local recoverHp = maxHp > 0
+                    and math.min(maxHp * 0.9, math.max(lowThreshold * 1.5, maxHp * 0.8))
+                    or (lowThreshold * 1.5)
+                if lowThreshold > 0 and myHumanoid.Health < lowThreshold and not state.HealthRetreat then
                     state.HealthRetreat = true
                     if routing then routing:Cancel("LOW HP") end
+                elseif state.HealthRetreat and (lowThreshold <= 0 or myHumanoid.Health >= recoverHp) then
+                    state.HealthRetreat = false
                 end
-                if state.HealthRetreat then
-                    state.HopEscape,state.Target = true,nil
+                if state.HealthRetreat and not state.HopEscape then
+                    state.Target = nil
                 end
             end
         end
@@ -2285,8 +2296,10 @@ return function(runService, world, players, state, validTarget, routing, positio
         local level = data and data:FindFirstChild("Level")
         local value = level and tonumber(level.Value)
         local escaping = state.HopEscape == true
-        if escaping then state.Target = nil end
-        if not escaping then hopSky, skyRoot, state.HopSkyReady = nil, nil, false end
+        local retreating = state.HealthRetreat == true
+        local skyEscape = escaping or retreating
+        if skyEscape then state.Target = nil end
+        if not skyEscape then hopSky, skyRoot, state.HopSkyReady = nil, nil, false end
         if state.Ready and not swim and getSkillState and os.clock() >= nextSwimCheck then
             nextSwimCheck = os.clock()+0.5
             local module = getSkillState().GetSwimSurface()
@@ -2322,11 +2335,13 @@ return function(runService, world, players, state, validTarget, routing, positio
         end
         local part, position
         if state.Trace then state.Trace("Movement","VALIDATE TARGET / HOP") end
-        if escaping then
+        if skyEscape then
             if player:GetAttribute("InSafeZone") == true then
-                if routing and state.TravelStatus ~= "HOP SAFEZONE" then routing:Cancel("HOP SAFEZONE") end
+                local zoneLabel = escaping and "HOP SAFEZONE" or "HEAL SAFEZONE"
+                if routing and state.TravelStatus ~= zoneLabel then routing:Cancel(zoneLabel) end
                 release(); hopSky,skyRoot = nil,nil
-                state.TravelStatus = "HOP SAFEZONE"
+                state.TravelStatus = zoneLabel
+                state.MovementStatus = zoneLabel
                 return
             end
             if myRoot.Anchored or state.V4Busy or state.Casting or state.NativeSkillMotion or character:FindFirstChild("SHV2CGrabbed")
@@ -2346,7 +2361,7 @@ return function(runService, world, players, state, validTarget, routing, positio
         else
             part, position = validTarget(state.Target, world, player, math.max(1, value - 500), positionOf)
         end
-        if not part and not escaping and state.AttackMode == "FruitInstantKill" and not state.Target and state.M1WaterSkipped then
+        if not part and not skyEscape and state.AttackMode == "FruitInstantKill" and not state.Target and state.M1WaterSkipped then
             part,position=myRoot,myRoot.Position
         end
         if not part or type(dt) ~= "number" or dt <= 0 or dt >= math.huge or dt ~= dt then
@@ -2363,7 +2378,7 @@ return function(runService, world, players, state, validTarget, routing, positio
         if state.Trace then state.Trace("Movement","WATER / ALIGN / ROUTING") end
         if distance ~= distance or distance >= math.huge then release(); return end
         local waterFloor,waterSnapFloor
-        if not escaping and not state.InPortalV and getSkillState and not state.TravelBusy and not state.PortalHold
+        if not skyEscape and not state.InPortalV and getSkillState and not state.TravelBusy and not state.PortalHold
             and not character:FindFirstChild("SHV2CGrabbed") and not character:FindFirstChild("MagnetLanding")
             and not myRoot:GetAttribute("PortaledToAnotherDimension") and (tonumber(character:GetAttribute("DisableMovementServer")) or 0) <= 0 then
             local height = getSkillState().WaterHeight(myRoot.Position)
@@ -2411,9 +2426,10 @@ return function(runService, world, players, state, validTarget, routing, positio
         end
         align.MaxVelocity = config.TweenSpeed
         if humanoid.Sit then humanoid.Sit = false end
-        if escaping then
-            if routing and state.TravelStatus ~= "HOP SKY" then routing:Cancel("HOP SKY") end
-            if state.HopSkyReady then hopSky = hopSky + Vector3.new(0, config.TweenSpeed*math.min(dt,0.25), 0) end
+        if skyEscape then
+            local skyLabel = escaping and "HOP SKY" or "RETREAT HEAL"
+            if routing and state.TravelStatus ~= skyLabel then routing:Cancel(skyLabel) end
+            if escaping and state.HopSkyReady then hopSky = hopSky + Vector3.new(0, config.TweenSpeed*math.min(dt,0.25), 0) end
             if not state.HopSkyReady then
                 root.CFrame = CFrame.lookAt(hopSky, hopSky + Vector3.new(1, 0, 0))
                 root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
@@ -2421,8 +2437,8 @@ return function(runService, world, players, state, validTarget, routing, positio
             align.Enabled, orientation.Enabled, align.Position = true, false, hopSky
             castMovers:Follow(root,CFrame.lookAt(hopSky,hopSky+Vector3.new(1,0,0)),config.TweenSpeed)
             state.MoveGoalY,state.MoveGap=hopSky.Y,(hopSky-root.Position).Magnitude
-            state.HopSkyReady, state.TravelStatus = true, "HOP SKY"
-            state.MovementStatus = "HOP SKY"
+            state.HopSkyReady, state.TravelStatus = true, skyLabel
+            state.MovementStatus = skyLabel
             return
         end
         local goal, hold
@@ -3640,7 +3656,7 @@ return function(player,storage,state,config,prepare,recover)
     local function hopEnabled() return config.AutoHop ~= false or (state.VenomBusy == true and state.VenomNeedHop == true) end
     local function available()
         if state.VenomBusy then return not stopped and state.Ready and state.VenomHop == true end
-        return not stopped and config.AutoHop ~= false and state.Ready and not waitingReward() and (not state.InPortalV or state.HopEscape == true) and (state.HopEscape == true or state.Target == nil)
+        return not stopped and config.AutoHop ~= false and state.Ready and not state.HealthRetreat and not waitingReward() and (not state.InPortalV or state.HopEscape == true) and (state.HopEscape == true or state.Target == nil)
     end
     local function regionName(value)
         local name=tostring(value or ""):lower():gsub("[%s_%-]+","")
@@ -3881,10 +3897,10 @@ return function(player,storage,state,config,prepare,recover)
             if state.VenomBusy then
                 state.HopEscape=(state.VenomHop == true)
                 if state.HopEscape then state.Target=nil end
-            elseif config.AutoHop == false then state.HopEscape=state.HealthRetreat == true
+            elseif config.AutoHop == false then state.HopEscape=false
             elseif available() then state.HopEscape,state.Target=true,nil end
             if not available() or (config.AutoHop == false and not (state.VenomBusy and state.VenomHop == true)) then
-                state.HopStatus=state.VenomBusy and (state.VenomStatus or "VENOM SETUP") or config.AutoHop == false and "DISABLED" or waitingReward() and "M1 "..(state.M1PendingStatus or "WAIT REWARD") or state.InPortalV and not state.HopEscape and "WAIT PORTAL V" or state.Ready and "TARGET ACTIVE" or "WAIT READY"
+                state.HopStatus=state.VenomBusy and (state.VenomStatus or "VENOM SETUP") or state.HealthRetreat and "RETREAT HEAL" or config.AutoHop == false and "DISABLED" or waitingReward() and "M1 "..(state.M1PendingStatus or "WAIT REWARD") or state.InPortalV and not state.HopEscape and "WAIT PORTAL V" or state.Ready and "TARGET ACTIVE" or "WAIT READY"
             else
                 if not guarded then state.HopStatus="WAIT "..state.HopRisk
                 else
@@ -5578,8 +5594,9 @@ return function(players, storage, world, state, config, sea, movement)
                     local char = player and player.Character
                     local root = char and char:FindFirstChild("HumanoidRootPart")
                     local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if not state.Ready or state.HopBusy or state.HopEscape or not root or not hum or hum.Health <= 0 then
-                        state.VenomMoveGoal, state.VenomAimPart = nil, nil
+                    if not state.Ready or state.HopBusy or state.HopEscape or state.HealthRetreat or not root or not hum or hum.Health <= 0 then
+                        state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
+                        if state.HealthRetreat then setStatus("RETREAT HEAL") end
                         task.wait(0.15)
                         return
                     end
@@ -6064,7 +6081,7 @@ return function(team, config, createCombo, makeSkillState)
             api:UpdatePortalScope()
             api.PvpEnabling = pvpRequest ~= nil or player and player:GetAttribute("PvpDisabled") == true or false
             if not api.HopBusy then v4:Update(); portalX:Update() end
-            if not ready or api.HopBusy or api.HopEscape or api.VenomBusy then api.Target = nil
+            if not ready or api.HopBusy or api.HopEscape or api.HealthRetreat or api.VenomBusy then api.Target = nil
             elseif not api.Casting and not api.PortalActive and not api.GravityTpActive and api.AttackMode ~= "FruitInstantKill" then api.Target = selectTarget(Players, Workspace, player, targetPosition) end
             if ready then
                 api.Trace("Main","WEBHOOK UPDATE")
@@ -6074,7 +6091,7 @@ return function(team, config, createCombo, makeSkillState)
                 api.Trace("Main","HAKI UPDATE");haki:Update(player)
                 api.Trace("Main","AIM UPDATE");aim:Update(player)
                 fruitAuto:Update()
-                if not api.VenomBusy then
+                if not api.VenomBusy and not api.HealthRetreat then
                     api.Trace("Main","V3 UPDATE")
                     v3:Update()
                     api.Trace("Main","ATTACK UPDATE");attack:Update()
