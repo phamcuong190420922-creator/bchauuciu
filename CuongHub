@@ -2,6 +2,16 @@ local __SRC = [======[
 getgenv().config = {}
 (function()
 local env = getgenv()
+pcall(print, "[CuongDZ] Build v3 - RandomFruit UI loading...")
+do
+    local okOld, oldParent = pcall(function() return type(gethui) == "function" and gethui() or nil end)
+    local lp = game:GetService("Players").LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    for _, holder in ipairs({okOld and oldParent or false, pg or false}) do
+        local oldGui = holder and holder:FindFirstChild("CuongDZHubUI")
+        if oldGui then pcall(function() oldGui:Destroy() end) end
+    end
+end
 local config = env.Config
 assert(type(config) == "table", "Config must be a table")
 if config.Mode == nil then config.Mode = "Skill" end
@@ -6239,9 +6249,9 @@ return function(players, storage, state, config)
         end
     end
     local function step()
-        if stopped or busy or not state.Ready or state.HopBusy then return end
+        if stopped or busy or state.HopBusy then return end
         local player = players.LocalPlayer
-        if not player then return end
+        if not player or not player.Team then return end
         bindWatchers(player)
         local now = os.clock()
         local needGacha = config.AutoRandomFruit ~= false and now >= nextGachaAt
@@ -6251,24 +6261,28 @@ return function(players, storage, state, config)
         if not comm then return end
         busy = true
         pcall(function()
-            if stopped or not state.Ready then return end
+            if stopped then return end
             if needStore then
                 storeFruits(player, comm)
                 nextStoreAt = os.clock() + 1.5
             end
             if needGacha and not state.HopBusy then
-                invokeTimeout(comm, 3, "Cousin", "Check")
+                local okCheck, resCheck = invokeTimeout(comm, 3, "Cousin", "Check")
                 task.wait(0.12)
                 local okBuy, resBuy = invokeTimeout(comm, 3, "Cousin", "Buy")
+                state.RandomTries = (state.RandomTries or 0) + 1
+                local summary = "check=" .. tostring(resCheck):sub(1, 30) .. " buy=" .. tostring(resBuy):sub(1, 40)
+                pcall(print, "[CuongDZ Fruit] Roll #" .. state.RandomTries .. " -> " .. summary)
                 if okBuy and resBuy == true then
                     state.RandomFruits = (state.RandomFruits or 0) + 1
                     logFruit("RANDOM OK (#" .. tostring(state.RandomFruits) .. ")")
                     nextGachaAt = os.clock() + 45
-                elseif okBuy and type(resBuy) == "string" then
-                    logFruit("GACHA: " .. resBuy:sub(1, 42))
-                    nextGachaAt = os.clock() + (resBuy == "TIMEOUT" and 12 or 45)
+                elseif resBuy == "TIMEOUT" then
+                    logFruit("GACHA TIMEOUT")
+                    nextGachaAt = os.clock() + 12
                 else
-                    nextGachaAt = os.clock() + (resBuy == "TIMEOUT" and 12 or 45)
+                    logFruit("GACHA " .. summary)
+                    nextGachaAt = os.clock() + 60
                 end
                 if config.AutoStoreFruit ~= false then
                     for _ = 1, 6 do
@@ -6331,7 +6345,7 @@ return function(team, config, createCombo, makeSkillState)
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local Workspace = game:GetService("Workspace")
     local haki = createHaki(ReplicatedStorage)
-    local api = {Build = "config-external-v2", Team = team, Ready = false, Arena = arenaState, JobId = game.JobId, SkippedTargets = skippedTargets}
+    local api = {Build = "config-external-v3-fruit", Team = team, Ready = false, Arena = arenaState, JobId = game.JobId, SkippedTargets = skippedTargets}
     api.Processors={}
     function api.Trace(name,stage)
         local now=os.clock()
@@ -6651,7 +6665,7 @@ local header=create("Frame",{Size=UDim2.new(1,-24,0,26),Position=UDim2.fromOffse
 local dot=create("Frame",{Size=UDim2.fromOffset(10,10),Position=UDim2.new(0,0,0.5,-5),BackgroundColor3=colors.Green,BorderSizePixel=0,ZIndex=3},header)
 corner(dot,5)
 local titleLabel=create("TextLabel",{Text="✿ CuongDZ HUB ✦",Font=Enum.Font.GothamBold,TextSize=14,TextColor3=colors.White,TextXAlignment=Enum.TextXAlignment.Left,
-    Position=UDim2.fromOffset(16,0),Size=UDim2.new(0.5,0,1,0),BackgroundTransparency=1,ZIndex=3},header)
+    Position=UDim2.fromOffset(16,0),Size=UDim2.fromOffset(130,26),BackgroundTransparency=1,ZIndex=3},header)
 create("UIGradient",{Color=ColorSequence.new({
     ColorSequenceKeypoint.new(0,colors.White),
     ColorSequenceKeypoint.new(1,colors.Sakura)})},titleLabel)
@@ -6678,10 +6692,10 @@ local autoExecButton=create("TextButton",{Name="AutoExecToggle",Text="AUTO: ON",
     Size=UDim2.fromOffset(76,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-302,0.5,0),
     BackgroundColor3=colors.Pink,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
 corner(autoExecButton,10);local autoExecStroke=stroke(autoExecButton,colors.Pink,0.55,1)
-local fruitButton=create("TextButton",{Name="FruitAutoToggle",Text="FRUIT: ON",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=colors.Sakura,
-    Size=UDim2.fromOffset(78,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-386,0.5,0),
-    BackgroundColor3=colors.Sakura,BackgroundTransparency=0.82,BorderSizePixel=0,ZIndex=3},header)
-corner(fruitButton,10);local fruitStroke=stroke(fruitButton,colors.Sakura,0.55,1)
+local fruitButton=create("TextButton",{Name="FruitAutoToggle",Text="RANDOM: ON",Font=Enum.Font.GothamBlack,TextSize=11,TextColor3=Color3.fromRGB(255,255,255),
+    Size=UDim2.fromOffset(92,22),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-386,0.5,0),
+    BackgroundColor3=Color3.fromRGB(124,58,237),BackgroundTransparency=0.05,BorderSizePixel=0,ZIndex=5},header)
+corner(fruitButton,11);local fruitStroke=stroke(fruitButton,Color3.fromRGB(255,255,255),0.1,1.6)
 local grid=create("Frame",{Size=UDim2.new(1,-24,0,56),Position=UDim2.fromOffset(12,38),BackgroundTransparency=1,ZIndex=3},hud)
 create("UIGridLayout",{CellSize=UDim2.new(0.24,0,1,0),CellPadding=UDim2.new(0.013,0,0,0),SortOrder=Enum.SortOrder.LayoutOrder},grid)
 local function card(name,color,order,icon)
@@ -6699,10 +6713,12 @@ local bounty,time,kills,earned=card("BOUNTY",colors.Gold,1,"✦"),card("TIME",co
 local api,connections,thread,destroyed={}, {},nil,false
 local camera,viewportConnection,dragInput,dragStart,startPos,dragFrame
 local function connect(signal,callback) connections[#connections+1]=signal:Connect(callback) end
-for _,btn in ipairs({debugButton,skipButton,resetButton,autoExecButton,fruitButton}) do
+for _,btn in ipairs({debugButton,skipButton,resetButton,autoExecButton}) do
     connect(btn.MouseEnter,function() btn.BackgroundTransparency=0.68 end)
     connect(btn.MouseLeave,function() btn.BackgroundTransparency=0.82 end)
 end
+connect(fruitButton.MouseEnter,function() fruitButton.BackgroundTransparency=0.25 end)
+connect(fruitButton.MouseLeave,function() fruitButton.BackgroundTransparency=0.05 end)
 connect(game:GetService("RunService").RenderStepped,function(dt)
     if destroyed or not gui.Parent then return end
     local t=os.clock()
@@ -6720,6 +6736,8 @@ connect(game:GetService("RunService").RenderStepped,function(dt)
     end
 end)
 local debugOpen=false
+local uiVisible=true
+local UI_ZOOM=1.35
 local windows,handles,details,sections,moved={},{},{},{},{}
 for i=1,2 do
     windows[i]=create("Frame",{Name=i == 1 and "DebugPanel" or "DebugPanelRight",Visible=false,
@@ -6777,7 +6795,7 @@ local function contain(window,viewport)
 end
 local function updateScale()
     local viewport=availableSize()
-    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25),math.max(0.1,(viewport.X-24)/650)) or 1
+    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25)*UI_ZOOM,math.max(0.1,(viewport.X-24)/650)) or UI_ZOOM
     local top=12
     for i,window in ipairs(windows) do
         local limit=i == 1 and 670 or 380
@@ -6969,7 +6987,7 @@ local function refreshDebug()
 end
 connect(debugButton.Activated,function()
     debugOpen=not debugOpen
-    for _,window in ipairs(windows) do window.Visible=debugOpen end
+    for _,window in ipairs(windows) do window.Visible=debugOpen and uiVisible end
     debugButton.Text=debugOpen and "ĐÓNG" or "DEBUG"
     updateScale();refreshDebug()
 end)
@@ -6991,11 +7009,10 @@ end
 local function syncFruitAuto()
     local cfg=env.Config
     local on=not (cfg and cfg.AutoRandomFruit == false and cfg.AutoStoreFruit == false)
-    fruitButton.Text=on and "FRUIT: ON" or "FRUIT: OFF"
-    local c=on and colors.Sakura or colors.Muted
-    fruitButton.TextColor3=c
-    fruitButton.BackgroundColor3=on and colors.Sakura or colors.Card
-    fruitStroke.Color=c
+    fruitButton.Text=on and "RANDOM: ON" or "RANDOM: OFF"
+    fruitButton.TextColor3=on and Color3.fromRGB(255,255,255) or colors.Muted
+    fruitButton.BackgroundColor3=on and Color3.fromRGB(124,58,237) or Color3.fromRGB(70,40,70)
+    fruitStroke.Color=on and Color3.fromRGB(255,255,255) or colors.Muted
 end
 syncAutoExec();syncFruitAuto()
 connect(autoExecButton.Activated,function()
@@ -7022,8 +7039,24 @@ connect(skipButton.Activated,function()
     local state=env.AutoBounty
     if state and type(state.SkipTarget) == "function" then state:SkipTarget();refreshDebug() end
 end)
+local uiToggle=create("TextButton",{Name="UIToggle",Text="UI: ON",Font=Enum.Font.GothamBlack,TextSize=13,TextColor3=Color3.fromRGB(255,255,255),
+    Size=UDim2.fromOffset(84,34),Position=UDim2.new(0,12,0,64),BackgroundColor3=Color3.fromRGB(124,58,237),BackgroundTransparency=0.05,
+    BorderSizePixel=0,ZIndex=20,AutoButtonColor=true},gui)
+corner(uiToggle,12);stroke(uiToggle,Color3.fromRGB(255,255,255),0.1,1.6)
+local function setUiVisible(on)
+    uiVisible=on==true
+    hud.Visible=uiVisible
+    for _,window in ipairs(windows) do window.Visible=debugOpen and uiVisible end
+    uiToggle.Text=uiVisible and "UI: ON" or "UI: OFF"
+    uiToggle.BackgroundColor3=uiVisible and Color3.fromRGB(124,58,237) or Color3.fromRGB(70,40,70)
+end
+connect(uiToggle.Activated,function() setUiVisible(not uiVisible) end)
+connect(input.InputBegan,function(event,processed)
+    if processed then return end
+    if event.KeyCode == Enum.KeyCode.RightControl or event.KeyCode == Enum.KeyCode.RightShift then setUiVisible(not uiVisible) end
+end)
 env.AutoBountyTestUI=api;_G.CuongDZHubInstance=api
-pcall(print,"[CuongDZ] UI Loaded")
+pcall(print,"[CuongDZ] UI Loaded - Build v3 (RANDOM fruit button)")
 thread=task.defer(function()
     while not destroyed and gui.Parent do
         local state=env.AutoBounty or {}
