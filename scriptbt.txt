@@ -391,13 +391,14 @@ local function bindShootType(custom)
     end
     if not bind(0) then task.defer(function() bind(1.5) end) end
 end
-bindShootType(false)
-bindShootType(true)
 local previous = ENV._StandaloneM1GunAim
 if type(previous) == "table" and type(previous.Destroy) == "function" then
     pcall(previous.Destroy, previous)
 end
+bindShootType(false)
+bindShootType(true)
 if state then state.Active = Aim end
+if customState then customState.Active = Aim end
 ENV._StandaloneM1GunAim = Aim
 Aim:SetTargetProvider(provider)
 Aim.Config.IsAllowedTarget = allowed
@@ -491,15 +492,20 @@ do
         if raiseOnError then return table.unpack(result, 2, result.n) end
         return result[1], result[2]
     end
-    function fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
-        if not regAttack or not regHit or not player or not mainPart or not mainPart.Parent then return false end
-        local thread = coroutine.create(function() end)
+    local function makeHitToken(player, useRunning)
+        local thread = useRunning and coroutine.running() or coroutine.create(function() end)
         local raw = tostring(thread)
-        local hex = raw:match("0x(%x+)") or raw
+        local hex = raw:match("0x(%x+)") or raw:match("(%x+)%s*$") or "a1b2c"
+        if #hex < 5 then hex = string.rep("0", 5 - #hex) .. hex end
         local uid = tostring(player.UserId)
-        local token = uid:sub(2, 4) .. hex:sub(-5)
+        local prefix = #uid >= 4 and uid:sub(2, 4) or string.rep("0", 3 - #uid) .. uid
+        return prefix .. hex:sub(-5)
+    end
+    function fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits, cachedToken, attackDelay)
+        if not regAttack or not regHit or not player or not mainPart or not mainPart.Parent then return false end
+        local token = type(cachedToken) == "string" and #cachedToken >= 6 and cachedToken or makeHitToken(player, false)
         return pcall(function()
-            regAttack:FireServer(0)
+            regAttack:FireServer(attackDelay or 0)
             regHit:FireServer(mainPart, hits or {}, token)
         end)
     end
@@ -2564,12 +2570,12 @@ return function(runService, world, players, state, validTarget, routing, positio
             and not state.TargetInPortalX and (not waterSnapFloor or position.Y >= waterSnapFloor) and api:SnapToTarget(state.Target,part,4) then
             state.MovementStatus="CLOSE FOLLOW"
         end
-        local direction=position-align.Position
+        local aimTarget = (state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent) and state.VenomAimPart.Position or position
+        local direction = aimTarget - align.Position
         if hold then castMovers:Release()
-        else castMovers:Follow(root,CFrame.lookAt(align.Position,direction.Magnitude > 0.001 and position or align.Position+Vector3.new(1,0,0)),config.TweenSpeed) end
+        else castMovers:Follow(root,CFrame.lookAt(align.Position,direction.Magnitude > 0.001 and aimTarget or align.Position+Vector3.new(1,0,0)),config.TweenSpeed) end
         state.MoveGoalY,state.MoveGap=align.Position.Y,(align.Position-root.Position).Magnitude
         humanoid.PlatformStand, humanoid.AutoRotate = true, false
-        local aimTarget = (state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent) and state.VenomAimPart.Position or position
         local facing = Vector3.new(aimTarget.X - root.Position.X, 0, aimTarget.Z - root.Position.Z)
         if facing.Magnitude > 0.001 then orientation.CFrame = CFrame.lookAt(Vector3.zero, facing) end
         if state.Trace then state.Trace("Movement",state.MovementStatus) end
@@ -5075,13 +5081,14 @@ return function(players, storage, world, state, config, sea, movement)
         [2] = Vector3.new(-2956.24, 123.40, -9981.07),
         [3] = HYDRA_MOB_POS,
     }
-    local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged = nil, 0, false, 0, false, false
-    local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt = 0, 0, 0, 0, 0, 0
+    local invCache, invCheckedAt, invError, invAttempts, invUnavailable, toolsLogged, loadFailCount = nil, 0, false, 0, false, false, 0
+    local nextLoadAt, nextStatAt, nextTravelAt, nextAttackAt, nextSkillAt, nextNativeAt, nextReloadClickAt = 0, 0, 0, 0, 0, 0, 0
     local refundBlocked, statsDone, statsCapped, refundAttempted = false, false, false, false
     local sharkmanDone, sharkmanTries = false, 0
     local combatController, lodPart, lastLoggedStatus, regAttack, regHit, gunAim, combatUtil = nil, nil, nil, nil, nil, nil, nil
-    local auraModel, auraHp, auraDropAt, auraLogAt, auraComboHits, auraPauseUntil = nil, nil, 0, 0, 0, 0
+    local auraModel, auraHp, auraDropAt, auraLogAt, auraComboHits, auraPauseUntil, auraStep, auraToken, auraReequipAt = nil, nil, 0, 0, 0, 0, 0, nil, 0
     local fightingBoss, bossMissingAt, checkStartAt = false, nil, nil
+    local portalAttemptKey, portalAttemptAt, portalBlockedUntil = nil, 0, {}
     local function setStatus(text)
         state.VenomStatus = text
         if lastLoggedStatus ~= text then
@@ -5412,7 +5419,7 @@ return function(players, storage, world, state, config, sea, movement)
         local myRoot = char:FindFirstChild("HumanoidRootPart")
         if not myRoot then return end
         state.VenomAimModel, state.VenomAimPart = targetModel, targetRoot
-        if not gunAim and type(createGunAim) == "function" then
+        if (not gunAim or gunAim._destroyed) and type(createGunAim) == "function" then
             gunAim = createGunAim(
                 function()
                     if not stopped and state.VenomBusy and state.VenomAimPart and state.VenomAimPart.Parent then
@@ -5427,12 +5434,14 @@ return function(players, storage, world, state, config, sea, movement)
             end
         end
         if os.clock() >= nextAttackAt then
-            local delaySec = tonumber(config.PvEM1Delay) or 0.4
-            nextAttackAt = os.clock() + delaySec
-            local reloading = venomTool:GetAttribute("IsReloading_Client") == true or venomTool.Enabled == false
+            local reloading = venomTool:GetAttribute("IsReloading_Client") == true
             local shotsLeft = tonumber(venomTool:GetAttribute("LocalShotsLeft"))
             local canShoot = not reloading and (shotsLeft == nil or shotsLeft >= 1)
-            if canShoot then
+            local kickReload = not reloading and shotsLeft ~= nil and shotsLeft < 1 and os.clock() >= nextReloadClickAt
+            if canShoot or kickReload then
+                local delaySec = tonumber(config.PvEM1Delay) or 0.22
+                nextAttackAt = os.clock() + delaySec
+                if kickReload then nextReloadClickAt = os.clock() + 0.65 end
                 if not combatController then
                     local folder = storage:FindFirstChild("Controllers")
                     local mod = folder and folder:FindFirstChild("CombatController")
@@ -5497,17 +5506,29 @@ return function(players, storage, world, state, config, sea, movement)
         fwd = fwd.Magnitude > 0.01 and fwd.Unit or Vector3.new(0, 0, 1)
         return targetRoot.Position - fwd * backDist + Vector3.new(0, upDist, 0)
     end
+    local function freshAuraToken(player)
+        local thread = coroutine.create(function() end)
+        local raw = tostring(thread)
+        local hex = raw:match("0x(%x+)") or raw:match("(%x+)%s*$") or "a1b2c"
+        if #hex < 5 then hex = string.rep("0", 5 - #hex) .. hex end
+        local uid = tostring(player.UserId)
+        local prefix = #uid >= 4 and uid:sub(2, 4) or string.rep("0", 3 - #uid) .. uid
+        return prefix .. hex:sub(-5)
+    end
     local function killAuraTool(player, char, hum, melee, targetModel, targetRoot, targetHum, allowSkills)
         if not melee or not char or not hum or hum.Health <= 0 or not targetModel or not targetRoot or not targetHum then return false end
         if melee.Parent ~= char then
             hum:EquipTool(melee)
-            task.wait(0.08)
+            local deadline = os.clock() + 0.25
+            repeat task.wait(0.03) until stopped or player.Character ~= char or melee.Parent == char or os.clock() >= deadline
             if stopped or player.Character ~= char or melee.Parent ~= char then return false end
+            auraToken = freshAuraToken(player)
         end
+        if not auraToken then auraToken = freshAuraToken(player) end
         local myRoot = char:FindFirstChild("HumanoidRootPart")
         local dist = myRoot and (myRoot.Position - targetRoot.Position).Magnitude or 999
-        if auraModel ~= targetModel or dist > 45 then
-            auraModel, auraHp, auraDropAt = targetModel, targetHum.Health, os.clock()
+        if auraModel ~= targetModel or dist > 38 then
+            auraModel, auraHp, auraDropAt, auraComboHits = targetModel, targetHum.Health, os.clock(), 0
             if auraLogAt == 0 then auraLogAt = os.clock() end
         elseif targetHum.Health < auraHp - 0.5 then
             auraHp, auraDropAt = targetHum.Health, os.clock()
@@ -5536,60 +5557,76 @@ return function(players, storage, world, state, config, sea, movement)
                 if ok and type(ctrl) == "table" and type(ctrl.Attack) == "function" then combatController = ctrl end
             end
         end
-        local stalledSec = os.clock() - auraDropAt
-        if allowSkills and inputOk and dist <= 22 and os.clock() >= nextSkillAt then
-            nextSkillAt = os.clock() + 0.45
+        local now = os.clock()
+        local stalledSec = now - auraDropAt
+        if allowSkills and inputOk and dist <= 20 and now >= nextSkillAt then
+            nextSkillAt = now + 0.52
+            nextAttackAt = math.max(nextAttackAt, now + 0.12)
             local keys = {Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C}
-            local keyToPress = keys[(math.floor(os.clock() * 2) % #keys) + 1]
+            local keyToPress = keys[(math.floor(now * 2) % #keys) + 1]
             pcall(function()
                 input:SendKeyEvent(true, keyToPress, false, game)
-                task.wait(0.05)
+                task.wait(0.04)
                 input:SendKeyEvent(false, keyToPress, false, game)
             end)
         end
-        if regAttack and regHit and stalledSec < 2.0 and os.clock() >= auraPauseUntil and os.clock() >= nextAttackAt then
+        if regAttack and regHit and dist <= 38 and stalledSec < 1.3 and now >= auraPauseUntil and now >= nextAttackAt then
+            auraStep += 1
             auraComboHits += 1
-            if auraComboHits >= 3 then
+            local baseDelay = tonumber(config.KillAuraDelay) or 0.16
+            if auraComboHits >= 4 then
                 auraComboHits = 0
-                auraPauseUntil = os.clock() + 0.85
+                auraPauseUntil = now + 0.38
             end
-            nextAttackAt = os.clock() + (tonumber(config.KillAuraDelay) or 0.38)
-            local maxRange = tonumber(config.KillAuraRange) or 60
-            local mainPart = targetModel:FindFirstChild("Head") or targetRoot
+            nextAttackAt = now + baseDelay
+            local head = targetModel:FindFirstChild("Head")
+            local mainPart = (auraStep % 2 == 1 and head) and head or targetRoot
             local hits = {}
-            local enemies = world:FindFirstChild("Enemies")
-            if myRoot and enemies then
-                for _, npc in ipairs(enemies:GetChildren()) do
-                    if npc ~= targetModel then
-                        local nr = npc:FindFirstChild("HumanoidRootPart")
-                        local nh = npc:FindFirstChildOfClass("Humanoid")
-                        local np = npc:FindFirstChild("Head") or nr
-                        if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= maxRange then
-                            hits[#hits + 1] = {npc, np}
-                            if #hits >= 6 then break end
+            if not allowSkills and myRoot then
+                local cleaveRange = math.min(tonumber(config.KillAuraRange) or 30, 28)
+                local enemies = world:FindFirstChild("Enemies")
+                if enemies then
+                    for _, npc in ipairs(enemies:GetChildren()) do
+                        if npc ~= targetModel then
+                            local nr = npc:FindFirstChild("HumanoidRootPart")
+                            local nh = npc:FindFirstChildOfClass("Humanoid")
+                            local np = (auraStep % 2 == 1 and npc:FindFirstChild("Head")) or nr
+                            if np and nr and nh and nh.Health > 0 and (nr.Position - myRoot.Position).Magnitude <= cleaveRange then
+                                hits[#hits + 1] = {npc, np}
+                                if #hits >= 4 then break end
+                            end
                         end
                     end
                 end
             end
-            fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits)
-        elseif stalledSec >= 2.0 then
+            fireSilentRegisterHit(regAttack, regHit, player, mainPart, hits, auraToken, 0.15)
+        elseif dist <= 38 and stalledSec >= 1.3 then
             auraComboHits = 0
-            auraPauseUntil = math.max(auraPauseUntil, os.clock() + 2.2)
-            if myRoot and dist <= 18 and os.clock() >= nextNativeAt then
-                nextNativeAt = os.clock() + 0.32
-                if combatController then
-                    local holding = melee:FindFirstChild("Holding")
-                    local stunObj = char:FindFirstChild("Stun")
-                    local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
-                    if (not holding or not holding.Value) and stunVal <= 0 then
-                        if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
-                        local bObj = char:FindFirstChild("Busy")
-                        if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
-                    end
-                    callSilentM1(combatController, melee, player, config.M1Effects ~= true, false, true)
-                end
+            auraToken = freshAuraToken(player)
+            auraPauseUntil = math.max(auraPauseUntil, now + 0.95)
+            local holding = melee:FindFirstChild("Holding")
+            local stunObj = char:FindFirstChild("Stun")
+            local stunVal = (stunObj and stunObj:IsA("ValueBase") and tonumber(stunObj.Value)) or tonumber(char:GetAttribute("Stun")) or 0
+            if (not holding or not holding.Value) and stunVal <= 0 then
+                if char:GetAttribute("Busy") == true then char:SetAttribute("Busy", false) end
+                local bObj = char:FindFirstChild("Busy")
+                if bObj and bObj:IsA("BoolValue") and bObj.Value then bObj.Value = false end
             end
-            if stalledSec >= 4.2 then
+            if myRoot and dist <= 16 and combatController and now >= nextNativeAt then
+                nextNativeAt = now + 0.24
+                callSilentM1(combatController, melee, player, config.M1Effects ~= true, false, true)
+            end
+            if stalledSec >= 2.5 and now >= auraReequipAt and (not holding or not holding.Value) then
+                auraReequipAt = now + 3.0
+                pcall(function()
+                    hum:UnequipTools()
+                    task.wait(0.05)
+                    if not stopped and player.Character == char and melee.Parent then
+                        hum:EquipTool(melee)
+                    end
+                end)
+                auraDropAt = os.clock()
+            elseif stalledSec >= 3.2 then
                 auraDropAt = os.clock()
             end
         end
@@ -5623,19 +5660,79 @@ return function(players, storage, world, state, config, sea, movement)
             end
         end
     end
-    local function tryCastleHydraPortal(root)
-        if type(firetouchinterest) ~= "function" or not root then return end
-        if (root.Position - Vector3.new(-5027.03, 318.50, -3206.70)).Magnitude > 450 then return end
-        local map = world:FindFirstChild("Map")
-        local boat = map and map:FindFirstChild("Boat Castle")
-        local tp = boat and boat:FindFirstChild("MapTeleportB")
-        local hitbox = tp and tp:FindFirstChild("Hitbox")
-        if hitbox then
-            pcall(function()
-                firetouchinterest(root, hitbox, 0)
-                firetouchinterest(root, hitbox, 1)
-            end)
+    local PORTAL_SHORTCUTS = {
+        {Key = "MANSION", Folder = "Turtle", Model = "MapTeleportB", Entry = Vector3.new(-12463.603, 378.327, -7566.083), Radius = 1900},
+        {Key = "TIKI", Folder = "TikiOutpost", Model = "MapTeleportC", Entry = Vector3.new(-16799.092, 84.323, 291.073), Radius = 1900},
+        {Key = "CASTLE", Folder = "Boat Castle", Model = "MapTeleportB", Entry = Vector3.new(-5027.030, 318.502, -3206.704), Radius = 2100},
+    }
+    local function getHydraBossSpot()
+        local origin = world:FindFirstChild("_WorldOrigin")
+        local spawns = origin and origin:FindFirstChild("EnemySpawns")
+        if spawns then
+            for _, item in ipairs(spawns:GetChildren()) do
+                local lower = item.Name:lower()
+                if lower:find("hydra leader", 1, true) or lower:find("island empress", 1, true) then
+                    if item:IsA("BasePart") then return item.Position end
+                    if item:IsA("Model") and item.PrimaryPart then return item.PrimaryPart.Position end
+                end
+            end
         end
+        return HYDRA_BOSS_POS
+    end
+    local function getHydraMobSpawnSpot(fallbackPos, radius)
+        local origin = world:FindFirstChild("_WorldOrigin")
+        local spawns = origin and origin:FindFirstChild("EnemySpawns")
+        if spawns then
+            local bestPos, bestDist = nil, math.huge
+            for _, item in ipairs(spawns:GetChildren()) do
+                local lower = item.Name:lower()
+                if not lower:find("boss", 1, true) and not lower:find("hydra leader", 1, true) and not lower:find("island empress", 1, true) then
+                    local pos = item:IsA("BasePart") and item.Position or (item:IsA("Model") and item.PrimaryPart and item.PrimaryPart.Position) or nil
+                    if pos then
+                        local d = (pos - fallbackPos).Magnitude
+                        if d <= (radius or 2200) and d < bestDist then
+                            bestPos, bestDist = pos, d
+                        end
+                    end
+                end
+            end
+            if bestPos then return bestPos + Vector3.new(0, 18, 0) end
+        end
+        return fallbackPos
+    end
+    local function routeToHydra(root, destination)
+        if sea ~= 3 or not root or (root.Position - destination).Magnitude <= 3500 then
+            portalAttemptKey = nil
+            return destination
+        end
+        local now = os.clock()
+        local map = world:FindFirstChild("Map")
+        for _, p in ipairs(PORTAL_SHORTCUTS) do
+            if (portalBlockedUntil[p.Key] or 0) <= now and (root.Position - p.Entry).Magnitude <= p.Radius then
+                local folder = map and map:FindFirstChild(p.Folder)
+                local tp = folder and folder:FindFirstChild(p.Model)
+                local hitbox = tp and tp:FindFirstChild("Hitbox")
+                if hitbox or (root.Position - p.Entry).Magnitude > 350 then
+                    if portalAttemptKey ~= p.Key then
+                        portalAttemptKey, portalAttemptAt = p.Key, now
+                    elseif now - portalAttemptAt >= 4.0 then
+                        portalBlockedUntil[p.Key] = now + 45
+                        portalAttemptKey = nil
+                        break
+                    end
+                    ensureLod(p.Entry)
+                    if hitbox and type(firetouchinterest) == "function" and (root.Position - p.Entry).Magnitude <= 260 then
+                        pcall(function()
+                            firetouchinterest(root, hitbox, 0)
+                            firetouchinterest(root, hitbox, 1)
+                        end)
+                    end
+                    return p.Entry + Vector3.new(0, 4, 0)
+                end
+            end
+        end
+        portalAttemptKey = nil
+        return destination
     end
     local function pickMasterySpot()
         if sea ~= 3 then
@@ -5780,10 +5877,20 @@ return function(players, storage, world, state, config, sea, movement)
                             state.VenomMoveGoal, state.VenomAimPart = nil, nil
                             if os.clock() >= nextLoadAt then
                                 nextLoadAt = os.clock() + 1.2
-                                loadVenomTool(getCommF(), player)
+                                local loaded = loadVenomTool(getCommF(), player)
+                                if loaded then
+                                    loadFailCount = 0
+                                else
+                                    loadFailCount += 1
+                                    if loadFailCount >= 4 then
+                                        loadFailCount = 0
+                                        invCache, invCheckedAt = nil, 0
+                                    end
+                                end
                             end
                             task.wait(0.2)
                         else
+                            loadFailCount = 0
                             if venomTool.Parent ~= char then
                                 hum:EquipTool(venomTool)
                             end
@@ -5813,16 +5920,18 @@ return function(players, storage, world, state, config, sea, movement)
                             local spotName, spotPos, spotRadius = pickMasterySpot()
                             local mob, mobRoot, mobHum = findMasteryMob(root.Position, spotPos, spotRadius)
                             if not mob then
+                                local waitGoal = spotPos
                                 if sea == 3 then
-                                    ensureLod(spotPos)
-                                    tryCastleHydraPortal(root)
+                                    local spawnGoal = getHydraMobSpawnSpot(spotPos, spotRadius)
+                                    waitGoal = routeToHydra(root, spawnGoal)
+                                    if waitGoal == spawnGoal then ensureLod(spawnGoal) end
                                     local distSpot = (root.Position - spotPos).Magnitude
-                                    setStatus(distSpot > spotRadius and string.format("GO HYDRA (%dm)", math.floor(distSpot / 2000) * 2000) or string.format("WAIT HYDRA (%d/%d)", mastery, targetMastery))
+                                    setStatus(distSpot > spotRadius and string.format("GO HYDRA (%dm)", math.floor(distSpot / 500) * 500) or string.format("WAIT HYDRA (%d/%d)", mastery, targetMastery))
                                 else
                                     setStatus(string.format("FARM MASTERY %d/%d", mastery, targetMastery))
                                 end
                                 state.VenomAimPart, state.VenomAimModel = nil, nil
-                                state.VenomMoveGoal = spotPos
+                                state.VenomMoveGoal = waitGoal
                             else
                                 clearLod()
                                 setStatus(string.format(spotName == "HYDRA" and "HYDRA MASTERY %d/%d" or "FARM MASTERY %d/%d", mastery, targetMastery))
@@ -5855,42 +5964,68 @@ return function(players, storage, world, state, config, sea, movement)
                                 task.wait(0.3)
                             end
                         else
+                            local bossSpot = getHydraBossSpot()
                             local boss, bossRoot, bossHum, inWs = findBoss(HYDRA_BOSS_NAMES, HYDRA_BOSS_KEYWORDS)
                             if boss then
-                                clearLod()
-                                fightingBoss, bossMissingAt, checkStartAt = true, nil, nil
+                                bossMissingAt, checkStartAt = nil, nil
                                 state.VenomBoss, state.VenomHop = true, false
-                                setStatus(inWs and "KILL AURA HYDRA" or "GO TO HYDRA BOSS")
-                                state.VenomAimModel, state.VenomAimPart = boss, bossRoot
-                                state.VenomMoveGoal = inWs and behindGoal(bossRoot, 4.5, 1.5) or (bossRoot.Position + Vector3.new(0, 18, 0))
-                                if inWs and (root.Position - bossRoot.Position).Magnitude <= (tonumber(config.KillAuraRange) or 60) then
-                                    local melee = getMeleeTool(player)
-                                    if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum, true) end
+                                if inWs then
+                                    clearLod()
+                                    fightingBoss = true
+                                    setStatus("KILL AURA HYDRA")
+                                    state.VenomAimModel, state.VenomAimPart = boss, bossRoot
+                                    state.VenomMoveGoal = behindGoal(bossRoot, 4.2, 1.2)
+                                    if (root.Position - bossRoot.Position).Magnitude <= 38 then
+                                        local melee = getMeleeTool(player)
+                                        if melee then killAuraTool(player, char, hum, melee, boss, bossRoot, bossHum, true) end
+                                    end
+                                    task.wait(0.02)
+                                else
+                                    setStatus("GO TO HYDRA BOSS")
+                                    state.VenomAimModel, state.VenomAimPart = nil, nil
+                                    local approach = routeToHydra(root, bossRoot.Position + Vector3.new(0, 16, 0))
+                                    if (approach - bossRoot.Position).Magnitude <= 30 then
+                                        ensureLod(bossRoot.Position)
+                                    end
+                                    state.VenomMoveGoal = approach
+                                    task.wait(0.08)
                                 end
-                                task.wait(0.03)
-                            elseif fightingBoss and (root.Position - HYDRA_BOSS_POS).Magnitude <= 900 then
+                            elseif fightingBoss and (root.Position - bossSpot).Magnitude <= 950 then
                                 state.VenomBoss = false
                                 fightingBoss = false
-                                state.VenomMoveGoal, state.VenomAimPart = nil, nil
+                                state.VenomMoveGoal, state.VenomAimPart, state.VenomAimModel = nil, nil, nil
                                 setStatus("CHECK DROP...")
-                                task.wait(1.5)
-                                invCache, invCheckedAt, invError, invAttempts, invUnavailable = nil, 0, false, 0, false
-                                local gotBow = hasVenomBow(player)
-                                if gotBow == false then
+                                local gotBow = false
+                                for attempt = 1, 2 do
+                                    task.wait(1.2)
+                                    invCache, invCheckedAt, invError, invAttempts, invUnavailable = nil, 0, false, 0, false
+                                    if findVenomTool(player) or loadVenomTool(getCommF(), player) then
+                                        gotBow = true
+                                        break
+                                    end
+                                    local ownedNow = hasVenomBow(player)
+                                    if ownedNow == true then
+                                        gotBow = true
+                                        break
+                                    end
+                                end
+                                if not gotBow then
                                     setStatus("NO DROP -> HOP")
                                     state.VenomHop = true
                                 end
                             else
                                 fightingBoss = false
                                 state.VenomBoss = true
-                                ensureLod(HYDRA_BOSS_POS)
-                                state.VenomAimPart = nil
-                                state.VenomMoveGoal = HYDRA_BOSS_POS + Vector3.new(0, 22, 0)
-                                local dist = (root.Position - HYDRA_BOSS_POS).Magnitude
-                                setStatus(dist <= 500 and "CHECK HYDRA BOSS" or string.format("GO TO HYDRA (%dm)", math.floor(dist / 2000) * 2000))
-                                tryCastleHydraPortal(root)
+                                state.VenomAimPart, state.VenomAimModel = nil, nil
+                                local approach = routeToHydra(root, bossSpot + Vector3.new(0, 20, 0))
+                                if (approach - bossSpot).Magnitude <= 30 then
+                                    ensureLod(bossSpot)
+                                end
+                                state.VenomMoveGoal = approach
+                                local dist = (root.Position - bossSpot).Magnitude
+                                setStatus(dist <= 500 and "CHECK HYDRA BOSS" or string.format("GO TO HYDRA (%dm)", math.floor(dist / 500) * 500))
                                 checkStartAt = checkStartAt or os.clock()
-                                if dist <= 450 or os.clock() - checkStartAt >= 120 then
+                                if dist <= 420 or os.clock() - checkStartAt >= 90 then
                                     bossMissingAt = bossMissingAt or os.clock()
                                     if os.clock() - bossMissingAt >= 2.5 then
                                         setStatus("NO HYDRA -> HOP")
@@ -5899,7 +6034,7 @@ return function(players, storage, world, state, config, sea, movement)
                                 else
                                     bossMissingAt = nil
                                 end
-                                task.wait(0.15)
+                                task.wait(0.12)
                             end
                         end
                     end
@@ -6232,7 +6367,7 @@ return function(team, config, createCombo, makeSkillState)
             api.Trace("Main","PORTAL / V4 / TARGET")
             api:UpdatePortalScope()
             api.PvpEnabling = pvpRequest ~= nil or player and player:GetAttribute("PvpDisabled") == true or false
-            if not api.HopBusy then v4:Update(); portalX:Update() end
+            if not api.HopBusy and not api.VenomBusy then v4:Update(); portalX:Update() end
             if not ready or api.HopBusy or api.HopEscape or api.HealthRetreat or api.VenomBusy then api.Target = nil
             elseif not api.Casting and not api.PortalActive and not api.GravityTpActive and api.AttackMode ~= "FruitInstantKill" then api.Target = selectTarget(Players, Workspace, player, targetPosition) end
             if ready then
