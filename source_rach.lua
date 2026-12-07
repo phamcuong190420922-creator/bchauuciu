@@ -3912,8 +3912,8 @@ return function(player,state,config,sea)
         return name:sub(1,visible).."****"
     end
     local function payload(fields)
-        return {username="Trash Hub Webhook",allowed_mentions={parse={}},
-            embeds={{title="Trash Hub Webhook",color=16753920,fields=fields}}}
+        return {username="CuongDzHub Webhook",allowed_mentions={parse={}},
+            embeds={{title="CuongDzHub Webhook",color=16738740,fields=fields}}}
     end
     local function notifications()
         local pg=player:FindFirstChild("PlayerGui")
@@ -5085,14 +5085,14 @@ local parent
 if type(gethui) == "function" then local ok,value=pcall(gethui);if ok then parent=value end end
 parent=parent or player and player:WaitForChild("PlayerGui",5)
 if not parent then return end
-for _,old in pairs({env.AutoBountyTestUI,_G.TrashHubInstance}) do
+for _,old in pairs({env.AutoBountyTestUI,_G.CuongDzHubInstance,_G.TrashHubInstance}) do
     if type(old) == "table" and type(old.Destroy) == "function" then pcall(old.Destroy,old) end
 end
-local old=parent:FindFirstChild("TrashHubUI")
+local old=parent:FindFirstChild("CuongDzHubUI")
 if old then old:Destroy() end
-local colors={Bg=Color3.fromRGB(15,23,42),Card=Color3.fromRGB(30,41,59),Border=Color3.fromRGB(255,255,255),
-    Gold=Color3.fromRGB(245,158,11),Green=Color3.fromRGB(16,185,129),Red=Color3.fromRGB(244,63,94),
-    White=Color3.fromRGB(248,250,252),Muted=Color3.fromRGB(148,163,184)}
+local colors={Bg=Color3.fromRGB(70,18,52),Card=Color3.fromRGB(125,40,90),Border=Color3.fromRGB(255,182,214),
+    Gold=Color3.fromRGB(255,205,228),Green=Color3.fromRGB(255,110,185),Red=Color3.fromRGB(255,70,110),
+    White=Color3.fromRGB(255,242,249),Muted=Color3.fromRGB(235,170,208)}
 local function create(class,props,parent)
     local object=Instance.new(class)
     if class == "TextLabel" or class == "TextButton" or class == "TextBox" or class == "ScreenGui" then object.AutoLocalize=false end
@@ -5103,15 +5103,53 @@ local function corner(parent,radius) create("UICorner",{CornerRadius=UDim.new(0,
 local function stroke(parent,color,transparency,thickness)
     create("UIStroke",{Color=color or colors.Border,Transparency=transparency or 0.82,Thickness=thickness or 1.2},parent)
 end
-local gui=create("ScreenGui",{Name="TrashHubUI",ResetOnSpawn=false,DisplayOrder=100,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},parent)
-local hud=create("CanvasGroup",{Name="HUD",Size=UDim2.fromOffset(560,105),AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,16),
+local gui=create("ScreenGui",{Name="CuongDzHubUI",ResetOnSpawn=false,DisplayOrder=100,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},parent)
+local hud=create("CanvasGroup",{Name="HUD",Size=UDim2.fromOffset(680,105),AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,16),
     BackgroundColor3=colors.Bg,BackgroundTransparency=0.15,BorderSizePixel=0,Active=true},gui)
 corner(hud,14);stroke(hud)
 local scale=create("UIScale",{},hud)
-local header=create("Frame",{Size=UDim2.new(1,-24,0,26),Position=UDim2.fromOffset(12,8),BackgroundTransparency=1},hud)
+-- ===== CuongDzHub anime theme =====
+local RunService,HttpService=game:GetService("RunService"),game:GetService("HttpService")
+local bgGrad=create("UIGradient",{Rotation=20,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(110,25,80)),ColorSequenceKeypoint.new(0.5,Color3.fromRGB(70,18,52)),ColorSequenceKeypoint.new(1,Color3.fromRGB(150,50,120))})},hud)
+local hudStroke=hud:FindFirstChildOfClass("UIStroke")
+local strokeGrad
+if hudStroke then hudStroke.Color=Color3.new(1,1,1);hudStroke.Transparency=0;hudStroke.Thickness=2.5
+    strokeGrad=create("UIGradient",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(255,120,190)),ColorSequenceKeypoint.new(0.5,Color3.fromRGB(255,225,240)),ColorSequenceKeypoint.new(1,Color3.fromRGB(255,120,190))})},hudStroke) end
+local art=create("ImageLabel",{Name="AnimeGirl",Size=UDim2.fromOffset(104,93),Position=UDim2.fromOffset(6,6),BackgroundColor3=Color3.fromRGB(255,170,210),
+    BackgroundTransparency=0.3,BorderSizePixel=0,Image="",ScaleType=Enum.ScaleType.Crop},hud)
+corner(art,12);stroke(art,Color3.fromRGB(255,200,225),0.1,2)
+local artFallback=create("TextLabel",{Text="(◕‿◕✿)\n♡",Font=Enum.Font.GothamBold,TextSize=18,TextColor3=Color3.new(1,1,1),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},art)
+local function loadArt()
+    local ok=pcall(function()
+        local custom=env.Config and env.Config.AnimeImage
+        if type(custom) == "string" and custom:find("^rbxasset") then art.Image=custom;artFallback.Visible=false;return end
+        assert(writefile and getcustomasset)
+        local url=type(custom) == "string" and custom:find("^http") and custom
+        for _=1,5 do
+            if url then break end
+            local data=HttpService:JSONDecode(game:HttpGet("https://api.waifu.pics/sfw/waifu"))
+            if data and type(data.url) == "string" and not data.url:lower():find("%.gif$") then url=data.url end
+        end
+        assert(url)
+        local file="CuongDzHub_girl."..(url:match("%.(%w+)$") or "png")
+        writefile(file,game:HttpGet(url))
+        art.Image=getcustomasset(file);artFallback.Visible=false
+    end)
+    return ok
+end
+task.spawn(loadArt)
+local petals={}
+local petalLayer=create("Frame",{Name="Petals",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,ZIndex=5,Active=false},hud)
+for i=1,14 do
+    petals[i]={obj=create("TextLabel",{Text=i%3 == 0 and "✦" or "🌸",TextSize=10+(i%4)*3,TextColor3=Color3.fromRGB(255,190,225),BackgroundTransparency=1,
+        Size=UDim2.fromOffset(20,20),ZIndex=5},petalLayer),x=math.random()*680,y=math.random()*105,speed=12+math.random()*22,phase=math.random()*6.28}
+end
+local animTime=0
+-- ===== end theme =====
+local header=create("Frame",{Size=UDim2.new(1,-134,0,26),Position=UDim2.fromOffset(122,8),BackgroundTransparency=1},hud)
 local dot=create("Frame",{Size=UDim2.fromOffset(10,10),Position=UDim2.new(0,0,0.5,-5),BackgroundColor3=colors.Green,BorderSizePixel=0},header)
 corner(dot,5)
-create("TextLabel",{Text="TRASH HUB",Font=Enum.Font.GothamBold,TextSize=14,TextColor3=colors.White,TextXAlignment=Enum.TextXAlignment.Left,
+create("TextLabel",{Name="Title",Text="✿ CuongDzHub ✿",Font=Enum.Font.GothamBold,TextSize=17,TextColor3=colors.White,TextXAlignment=Enum.TextXAlignment.Left,
     Position=UDim2.fromOffset(16,0),Size=UDim2.new(0.5,0,1,0),BackgroundTransparency=1},header)
 local badge=create("Frame",{Size=UDim2.fromOffset(56,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,0,0.5,0),
     BackgroundColor3=colors.Green,BackgroundTransparency=0.85},header)
@@ -5132,7 +5170,7 @@ local resetButton=create("TextButton",{Name="ResetStats",Text="RESET",Font=Enum.
     Size=UDim2.fromOffset(62,20),AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-232,0.5,0),
     BackgroundColor3=colors.Gold,BackgroundTransparency=0.85,BorderSizePixel=0},header)
 corner(resetButton,10)
-local grid=create("Frame",{Size=UDim2.new(1,-24,0,56),Position=UDim2.fromOffset(12,38),BackgroundTransparency=1},hud)
+local grid=create("Frame",{Size=UDim2.new(1,-134,0,56),Position=UDim2.fromOffset(122,38),BackgroundTransparency=1},hud)
 create("UIGridLayout",{CellSize=UDim2.new(0.24,0,1,0),CellPadding=UDim2.new(0.013,0,0,0),SortOrder=Enum.SortOrder.LayoutOrder},grid)
 local function card(name,color,order)
     local frame=create("Frame",{Name=name,BackgroundColor3=colors.Card,BackgroundTransparency=0.45,LayoutOrder=order},grid)
@@ -5185,7 +5223,7 @@ function api:Destroy()
     if viewportConnection then viewportConnection:Disconnect();viewportConnection=nil end
     gui:Destroy()
     if env.AutoBountyTestUI == self then env.AutoBountyTestUI=nil end
-    if _G.TrashHubInstance == self then _G.TrashHubInstance=nil end
+    if _G.CuongDzHubInstance == self then _G.CuongDzHubInstance=nil end
 end
 local function availableSize()
     local size=gui.AbsoluteSize
@@ -5204,7 +5242,7 @@ local function contain(window,viewport)
 end
 local function updateScale()
     local viewport=availableSize()
-    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25),math.max(0.1,(viewport.X-24)/560)) or 1
+    scale.Scale=viewport and math.min(math.clamp(viewport.Y/1080,0.75,1.25)*1.3,math.max(0.1,(viewport.X-24)/680)) or 1.3
     local top=12
     for i,window in ipairs(windows) do
         local limit=i == 1 and 670 or 380
@@ -5369,7 +5407,7 @@ local function render(state, tab)
 end
 local function rich(text)
     text=tostring(text):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")
-    return text:gsub("%[([^\n%[%]]+)%]",'<font color="#F59E0B"><b>%1</b></font>')
+    return text:gsub("%[([^\n%[%]]+)%]",'<font color="#FF8CC6"><b>%1</b></font>')
 end
 local function refreshDebug()
     if not debugOpen then return end
@@ -5409,7 +5447,34 @@ connect(skipButton.Activated,function()
     local state=env.AutoBounty
     if state and type(state.SkipTarget) == "function" then state:SkipTarget();refreshDebug() end
 end)
-env.AutoBountyTestUI=api;_G.TrashHubInstance=api
+env.AutoBountyTestUI=api;_G.CuongDzHubInstance=api
+local uiOn=true
+local toggleBtn=create("TextButton",{Name="UIToggle",Text="🌸",Font=Enum.Font.GothamBold,TextSize=26,TextColor3=Color3.new(1,1,1),Size=UDim2.fromOffset(54,54),
+    AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0,14,0.5,0),BackgroundColor3=Color3.fromRGB(255,105,180),BorderSizePixel=0,AutoButtonColor=true},gui)
+corner(toggleBtn,27);stroke(toggleBtn,Color3.new(1,1,1),0.1,2.5)
+local function setUI(state)
+    uiOn=state
+    hud.Visible=uiOn
+    for _,window in ipairs(windows) do window.Visible=uiOn and debugOpen end
+    toggleBtn.Text=uiOn and "🌸" or "💗"
+end
+connect(toggleBtn.Activated,function() setUI(not uiOn) end)
+connect(input.InputBegan,function(event,processed)
+    if not processed and event.KeyCode == Enum.KeyCode.RightShift then setUI(not uiOn) end
+end)
+connect(RunService.RenderStepped,function(dt)
+    animTime+=dt
+    bgGrad.Rotation=20+animTime*25
+    if strokeGrad then strokeGrad.Rotation=animTime*90 end
+    art.Position=UDim2.fromOffset(6,6+math.sin(animTime*2)*2.5)
+    toggleBtn.Size=UDim2.fromOffset(54+math.sin(animTime*3)*3,54+math.sin(animTime*3)*3)
+    for _,p in ipairs(petals) do
+        p.y+=p.speed*dt
+        if p.y > 110 then p.y=-15;p.x=math.random()*680 end
+        p.obj.Position=UDim2.fromOffset(p.x+math.sin(animTime*1.5+p.phase)*14,p.y)
+        p.obj.Rotation=math.sin(animTime+p.phase)*40
+    end
+end)
 thread=task.defer(function()
     while not destroyed and gui.Parent do
         local state=env.AutoBounty or {}
