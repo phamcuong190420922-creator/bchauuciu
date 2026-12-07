@@ -33,6 +33,9 @@ def("StatMaxCap", 2800)           -- Giới hạn điểm tối đa mỗi dòng 
 def("AutoHopBoss", true)          -- Tự động Hop Server khi boss chưa ra hoặc đánh xong không rớt đồ
 def("BossWaitSeconds", 7)         -- Thời gian chờ stream quái sau khi bay tới điểm spawn boss
 def("HopRegion", "")              -- Lọc vùng hop (vd: "Singapore"), để "" là mọi vùng
+def("HopMinPlayers", 3)          -- Chỉ hop vào server có ít nhất N người
+def("HopCombatWait", 8)          -- Chờ tối đa N giây cho hết combat trước khi hop
+def("ScriptFile", nil)            -- Tên file script trong workspace executor (để tự chạy lại sau hop)
 def("HoverMelee", 4.2)            -- Độ cao tối ưu (khoảng cách thực ~5.3 studs <= 8 studs, chém trúng cả 2 quái)
 def("HorizMelee", 3.2)            -- Độ lệch ngang để hitbox kiếm quét xuyên tâm 2 quái và không lỗi NaN góc nhìn
 def("HoverBow", 20)               -- Độ cao đứng trên quái khi bắn Venom Bow
@@ -1039,164 +1042,353 @@ local function bringMobPair(a, b, anchorPos)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- HỆ THỐNG HOP SERVER (KHI ĐÁNH BOSS KHÔNG RỚT ĐỒ HOẶC SERVER KHÔNG CÓ BOSS)
+-- HỆ THỐNG HOP SERVER (KHI BOSS KHÔNG RA HOẶC ĐÁNH XONG KHÔNG RỚT ĐỒ)
+-- Luồng: lên trời -> quét __ServerBrowser (song song) -> teleport 1 server -> chờ xác nhận
+--        -> chỉ thử lại khi THẬT SỰ thất bại (không spam teleport) -> tự chạy lại script ở server mới
 -- ═══════════════════════════════════════════════════════════════════════════
-local hopFile = "CuongDzHub_Hop_" .. tostring(game.PlaceId) .. ".json"
-local visitedJobs = { [game.JobId] = os.time() + 1800 }
+local hopScope = tostring(lp.UserId) .. "_" .. tostring(game.PlaceId)
+local hopFile = "CuongDzHub_HopHistory_" .. hopScope .. ".json"
+local visitedJobs = {}
+local hopAttempt = nil
+
+local function validJobId(id)
+    return type(id) == "string" and #id > 20 and #id <= 128 and not id:find("[^%w%-]")
+end
+
+local function pruneVisited()
+    local now = os.time()
+    for id, exp in pairs(visitedJobs) do
+        if not validJobId(id) or type(exp) ~= "number" or exp ~= exp or exp <= now or exp > now + 86400 then
+            visitedJobs[id] = nil
+        end
+    end
+end
 
 if type(readfile) == "function" then
     pcall(function()
         local raw = readfile(hopFile)
-        if type(raw) == "string" and #raw > 2 and #raw < 250000 then
+        if type(raw) == "string" and #raw > 2 and #raw < 400000 then
             local data = HttpService:JSONDecode(raw)
-            if type(data) == "table" then
-                local now = os.time()
-                for id, exp in pairs(data) do
-                    if type(id) == "string" and type(exp) == "number" and exp > now then
-                        visitedJobs[id] = exp
-                    end
-                end
-            end
+            if type(data) == "table" then visitedJobs = data end
         end
     end)
 end
 
 local function rememberServer(jobId, ttl)
-    visitedJobs[jobId] = os.time() + (ttl or 1200)
+    if not validJobId(jobId) then return end
+    visitedJobs[jobId] = os.time() + (ttl or 900)
+    pruneVisited()
     if type(writefile) == "function" then
         pcall(function() writefile(hopFile, HttpService:JSONEncode(visitedJobs)) end)
     end
 end
-rememberServer(game.JobId, 1800)
+rememberServer(game.JobId, 3600)
 
-local function isInCombatHUD()
+local function isVisited(id)
+    local exp = visitedJobs[id]
+    return exp ~= nil and exp > os.time()
+end
+
+local function shuffleList(list)
+    for i = #list, 2, -1 do
+        local j = math.random(1, i)
+        list[i], list[j] = list[j], list[i]
+    end
+end
+
+-- Đọc trạng thái combat từ HUD ("RISK" = đang có bounty nguy hiểm, "COMBAT" = đang combat)
+local function readCombatStatus()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     local main = pg and pg:FindFirstChild("Main")
     local bottom = main and main:FindFirstChild("BottomHUDList")
     local widget = bottom and bottom:FindFirstChild("InCombat")
-    return widget and widget:IsA("GuiObject") and widget.Visible == true
+    if not (widget and widget:IsA("GuiObject")) then return "NONE" end
+    if not widget.Visible then return "SAFE" end
+    for _, d in ipairs(widget:GetDescendants()) do
+        if d:IsA("TextLabel") and d.Visible and tostring(d.Text):lower():find("at risk", 1, true) then
+            return "RISK"
+        end
+    end
+    return "COMBAT"
 end
 
+-- Tìm file script trong workspace của executor để queue_on_teleport chạy lại sau khi hop
+local RESUME_MARKER = "CuongDzHub | Auto Farm"
+local function readScriptIfOurs(path)
+    local ok, src = pcall(readfile, path)
+    if ok and type(src) == "string" and #src > 1000 and src:find(RESUME_MARKER, 1, true) then
+        return path
+    end
+end
+
+local function findOwnScriptFile()
+    if type(readfile) ~= "function" then return nil end
+    if type(Cfg.ScriptFile) == "string" and Cfg.ScriptFile ~= "" then
+        local p = readScriptIfOurs(Cfg.ScriptFile)
+        if p then return p end
+    end
+    if type(env.CuongScriptFile) == "string" then
+        local p = readScriptIfOurs(env.CuongScriptFile)
+        if p then return p end
+    end
+    for _, fname in ipairs({ "CuongDzHub_Farm.lua", "CuongDzHub.lua", "CuongDzHub_Farm.txt", "CuongDzHub.txt" }) do
+        local p = readScriptIfOurs(fname)
+        if p then env.CuongScriptFile = p return p end
+    end
+    if type(listfiles) == "function" then
+        local okList, files = pcall(listfiles, "")
+        if okList and type(files) == "table" then
+            local checked = 0
+            for _, path in ipairs(files) do
+                if type(path) == "string" and (path:lower():match("%.lua$") or path:lower():match("%.txt$")) then
+                    checked += 1
+                    if checked > 120 then break end
+                    local p = readScriptIfOurs(path)
+                    if p then env.CuongScriptFile = p return p end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Trả về true nếu đã đăng ký chạy lại script ở server mới
 local function queueAutoResume()
     local qFn = (type(queue_on_teleport) == "function" and queue_on_teleport)
         or (type(queueonteleport) == "function" and queueonteleport)
         or (type(syn) == "table" and type(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
         or (type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" and fluxus.queue_on_teleport)
-    if not qFn then return end
+        or (type(env.queue_on_teleport) == "function" and env.queue_on_teleport)
+    if not qFn then
+        S.ResumeInfo = "Resume: executor không hỗ trợ queue_on_teleport"
+        return false
+    end
 
-    pcall(function()
-        local cfgJson = HttpService:JSONEncode(Cfg)
-        if type(Cfg.ScriptURL) == "string" and Cfg.ScriptURL:match("^https?://") then
-            qFn(string.format(
-                "repeat task.wait() until game:IsLoaded(); getgenv().CuongConfig = game:GetService('HttpService'):JSONDecode(%q); loadstring(game:HttpGet(%q))()",
-                cfgJson, Cfg.ScriptURL
-            ))
-        elseif type(readfile) == "function" then
-            for _, fname in ipairs({ "CuongDzHub_Farm.lua", "CuongDzHub.lua" }) do
-                local ok, src = pcall(readfile, fname)
-                if ok and type(src) == "string" and #src > 100 then
-                    qFn(string.format(
-                        "repeat task.wait() until game:IsLoaded(); getgenv().CuongConfig = game:GetService('HttpService'):JSONDecode(%q); local s = readfile(%q); if s then loadstring(s)() end",
-                        cfgJson, fname
-                    ))
-                    break
+    local okJson, cfgJson = pcall(function() return HttpService:JSONEncode(Cfg) end)
+    if not okJson then cfgJson = "{}" end
+    local guard = "local e=getgenv();if e.CuongResumedJob==game.JobId then return end;e.CuongResumedJob=game.JobId;"
+    local head = "repeat task.wait() until game:IsLoaded();task.wait(2);"
+
+    local code
+    if type(Cfg.ScriptURL) == "string" and Cfg.ScriptURL:match("^https?://") then
+        code = string.format(
+            "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);loadstring(game:HttpGet(%q))()",
+            head, guard, cfgJson, Cfg.ScriptURL)
+    else
+        local file = findOwnScriptFile()
+        if file then
+            code = string.format(
+                "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);local s=readfile(%q);if s and s~='' then loadstring(s)() end",
+                head, guard, cfgJson, file)
+        end
+    end
+
+    if not code then
+        S.ResumeInfo = "Resume: KHÔNG tìm thấy file script (đặt CuongDzHub_Farm.lua vào workspace hoặc set ScriptURL)"
+        return false
+    end
+    local ok = pcall(qFn, code)
+    S.ResumeInfo = ok and "Resume: đã đăng ký chạy lại sau hop" or "Resume: queue_on_teleport lỗi"
+    return ok
+end
+
+-- Theo dõi tiến trình teleport thật sự từ Roblox
+connect(TeleportService.TeleportInitFailed, function(who, result, message)
+    local a = hopAttempt
+    if who ~= lp or not a or not a.Sent then return end
+    a.Failed, a.Error = true, tostring(message or result)
+end)
+connect(lp.OnTeleport, function(tpState)
+    local a = hopAttempt
+    if not a or not a.Sent then return end
+    if tpState == Enum.TeleportState.Failed then
+        a.Failed, a.Error = true, "TeleportState.Failed"
+    elseif tpState == Enum.TeleportState.Started or tpState == Enum.TeleportState.WaitingForServer
+        or tpState == Enum.TeleportState.InProgress then
+        a.StartedAt = a.StartedAt or os.clock()
+    end
+end)
+
+local function hopFilter()
+    return (tostring(Cfg.HopRegion or ""):lower():gsub("[%s_%-]+", ""))
+end
+
+-- Quét song song ServerBrowser của Blox Fruits (4 request cùng lúc)
+local function scanServerBrowser(browser)
+    local pool, seen = {}, {}
+    local filter = hopFilter()
+    local minPlayers = tonumber(Cfg.HopMinPlayers) or 3
+    local pages = {}
+    for p = 1, 100 do pages[p] = p end
+    shuffleList(pages)
+
+    local launched, inFlight = 0, 0
+    local deadline = os.clock() + 11
+    local function worker(page)
+        local ok, res = pcall(function() return browser:InvokeServer(page) end)
+        inFlight -= 1
+        if ok and type(res) == "table" then
+            for id, info in pairs(res) do
+                if validJobId(id) and not seen[id] and type(info) == "table" then
+                    seen[id] = true
+                    local cnt = tonumber(info.Count) or 0
+                    local maxP = tonumber(info.MaxPlayers) or 12
+                    local reg = tostring(info.Region or ""):lower():gsub("[%s_%-]+", "")
+                    if id ~= game.JobId and not isVisited(id) and cnt >= minPlayers and cnt < maxP - 1
+                        and (filter == "" or reg:find(filter, 1, true)) then
+                        pool[#pool + 1] = { Id = id, Via = "Browser" }
+                    end
                 end
             end
         end
+    end
+    while S.Running and not S.Destroyed and os.clock() < deadline do
+        while inFlight < 4 and launched < 20 do
+            launched += 1
+            inFlight += 1
+            task.spawn(worker, pages[launched])
+        end
+        if #pool >= 12 or (launched >= 20 and inFlight <= 0) then break end
+        task.wait(0.1)
+    end
+    shuffleList(pool)
+    return pool
+end
+
+-- Dự phòng: Public Servers API của Roblox
+local function scanPublicApi()
+    local pool = {}
+    local minPlayers = tonumber(Cfg.HopMinPlayers) or 3
+    pcall(function()
+        local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
+        local res = HttpService:JSONDecode(game:HttpGet(url))
+        for _, sv in ipairs(res and res.data or {}) do
+            local id = sv.id
+            local playing = tonumber(sv.playing) or 0
+            local maxP = tonumber(sv.maxPlayers) or 12
+            if validJobId(id) and id ~= game.JobId and not isVisited(id) and playing >= minPlayers and playing < maxP - 1 then
+                pool[#pool + 1] = { Id = id, Via = "Teleport" }
+            end
+        end
     end)
+    shuffleList(pool)
+    return pool
+end
+
+-- Gửi 1 lệnh teleport rồi CHỜ kết quả thật (không spam); trả về true nếu bị lỗi để thử server khác
+local function attemptJoin(pick, browser, reason)
+    local a = { Id = pick.Id, At = os.clock(), Sent = true }
+    hopAttempt = a
+    if pick.Id then rememberServer(pick.Id, 600) end
+
+    a.Thread = task.spawn(function()
+        local ok, res = pcall(function()
+            if pick.Via == "Browser" and browser and pick.Id then
+                return browser:InvokeServer("teleport", pick.Id)
+            elseif pick.Id then
+                return TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.Id, lp)
+            else
+                return TeleportService:Teleport(game.PlaceId, lp)
+            end
+        end)
+        a.Done = true
+        if ok then
+            if type(res) == "string" then a.Result = res end
+        else
+            a.Failed, a.Error = true, tostring(res)
+        end
+    end)
+
+    while S.Running and not S.Destroyed and not a.Failed do
+        local now = os.clock()
+        local label = pick.Id and pick.Id:sub(1, 8) or "ngẫu nhiên"
+        if a.StartedAt then
+            if now - a.StartedAt >= 30 then a.Failed, a.Error = true, "HANDOFF TIMEOUT" end
+            say("Hop Server", string.format("Đang dịch chuyển sang %s (%ds)...", label, math.floor(now - a.StartedAt)))
+        else
+            if now - a.At >= 18 then a.Failed, a.Error = true, "KHÔNG NHẬN ĐƯỢC PHẢN HỒI TELEPORT" end
+            say("Hop Server", string.format("Chờ server %s phản hồi (%ds)%s", label, math.floor(now - a.At),
+                a.Result and (" | " .. a.Result:sub(1, 40)) or ""))
+        end
+        task.wait(0.2)
+    end
+
+    if a.Thread then pcall(task.cancel, a.Thread) end
+    hopAttempt = nil
+    if a.Failed then
+        say("Hop Server", "Thất bại: " .. tostring(a.Error or "?"):sub(1, 60) .. " -> thử server khác")
+        task.wait(1.5)
+        return true
+    end
+    return false
 end
 
 local function hopServer(reason)
     if S.Hopping or S.Destroyed then return end
     S.Hopping = true
+    reason = reason or "Đổi server"
     cancelTween()
     releaseHeldInput()
     AimEngine:Clear()
 
-    -- Bay lên cao và chờ thoát trạng thái InCombat để không bị server chặn dịch chuyển
+    -- Bay lên cao tránh quái / bị đánh trong lúc chờ teleport
     local r = root()
     if r and alive() then
-        r.CFrame = r.CFrame + Vector3.new(0, 250, 0)
+        r.CFrame = CFrame.new(r.Position + Vector3.new(0, 250, 0))
         r.AssemblyLinearVelocity = Vector3.zero
     end
-    local waitCombatUntil = os.clock() + 12
-    while S.Running and not S.Destroyed and isInCombatHUD() and os.clock() < waitCombatUntil do
-        say("Hop Server", (reason or "Đổi server") .. " (chờ hết InCombat...)")
+
+    -- Chờ thoát combat tối đa HopCombatWait giây (không chặn vĩnh viễn)
+    local combatDeadline = os.clock() + (tonumber(Cfg.HopCombatWait) or 8)
+    while S.Running and not S.Destroyed and os.clock() < combatDeadline do
+        local st = readCombatStatus()
+        if st == "SAFE" or st == "NONE" then break end
+        say("Hop Server", reason .. " (chờ hết combat: " .. st .. ")")
         task.wait(0.4)
     end
 
-    queueAutoResume()
-    local filter = tostring(Cfg.HopRegion or ""):lower():gsub("%s+", "")
     local browser = RS:FindFirstChild("__ServerBrowser")
+    local queued = false
+    local failStreak, emptyStreak = 0, 0
 
     while S.Running and not S.Destroyed do
-        say("Hop Server", (reason or "Đang tìm server mới") .. "...")
-        local candidates = {}
-
-        -- Cách 1: Dùng __ServerBrowser gốc của Blox Fruits (nhanh, không bị lỗi HTTP 429)
-        if browser and browser:IsA("RemoteFunction") then
-            local pages = {}
-            for p = 1, 60 do pages[p] = p end
-            for i = #pages, 2, -1 do
-                local j = math.random(1, i)
-                pages[i], pages[j] = pages[j], pages[i]
-            end
-            for i = 1, 6 do
-                local ok, list = pcall(function() return browser:InvokeServer(pages[i]) end)
-                if ok and type(list) == "table" then
-                    for id, info in pairs(list) do
-                        if type(id) == "string" and id ~= game.JobId and (not visitedJobs[id] or visitedJobs[id] <= os.time())
-                            and type(info) == "table" then
-                            local cnt = tonumber(info.Count) or 0
-                            local maxP = tonumber(info.MaxPlayers) or 12
-                            local reg = tostring(info.Region or ""):lower():gsub("%s+", "")
-                            if cnt >= 3 and cnt < maxP - 1 and (filter == "" or reg:find(filter, 1, true)) then
-                                candidates[#candidates + 1] = { Id = id, Via = "Browser" }
-                            end
-                        end
-                    end
-                end
-                if #candidates >= 8 then break end
-            end
-        end
-
-        -- Cách 2: Dự phòng Roblox Public Server API + TeleportService
-        if #candidates == 0 then
-            pcall(function()
-                local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
-                local res = HttpService:JSONDecode(game:HttpGet(url))
-                for _, sv in ipairs(res and res.data or {}) do
-                    local id = sv.id
-                    local playing = tonumber(sv.playing) or 0
-                    local maxP = tonumber(sv.maxPlayers) or 12
-                    if type(id) == "string" and id ~= game.JobId and (not visitedJobs[id] or visitedJobs[id] <= os.time())
-                        and playing >= 2 and playing < maxP - 1 then
-                        candidates[#candidates + 1] = { Id = id, Via = "TeleportService" }
-                    end
-                end
-            end)
-        end
-
-        -- Thử dịch chuyển sang các server ứng viên
-        if #candidates > 0 then
-            local pick = candidates[math.random(1, #candidates)]
-            rememberServer(pick.Id, 900)
-            say("Hop Server", "Đang chuyển sang server mới (" .. pick.Id:sub(1, 8) .. ")...")
-            if pick.Via == "Browser" and browser then
-                task.spawn(function()
-                    pcall(function() browser:InvokeServer("teleport", pick.Id) end)
-                end)
-            else
-                pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.Id, lp) end)
-            end
-            task.wait(5.5)
-            -- Nếu sau 5.5s vẫn chưa chuyển, ép thử thêm qua TeleportService
-            pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.Id, lp) end)
-            task.wait(4)
+        if not alive() then
+            say("Hop Server", reason .. " (chờ hồi sinh...)")
+            task.wait(1)
         else
-            say("Hop Server", "Không quét được danh sách, dùng Teleport ngẫu nhiên...")
-            pcall(function() TeleportService:Teleport(game.PlaceId, lp) end)
-            task.wait(6)
+            if not queued then queued = queueAutoResume() end
+
+            say("Hop Server", reason .. " - đang quét server... " .. (S.ResumeInfo or ""))
+            local pool = {}
+            if browser and browser:IsA("RemoteFunction") then
+                pool = scanServerBrowser(browser)
+            end
+            if #pool == 0 and S.Running then pool = scanPublicApi() end
+
+            if #pool > 0 then
+                emptyStreak = 0
+                local pick = pool[math.random(1, #pool)]
+                -- Sau 2 lần thất bại liên tiếp bằng Browser thì đổi sang TeleportService
+                if failStreak >= 2 and pick.Via == "Browser" then pick.Via = "Teleport" end
+                local failed = attemptJoin(pick, browser, reason)
+                if failed then
+                    failStreak += 1
+                    queued = false -- đăng ký lại resume cho lần thử mới
+                else
+                    failStreak = 0
+                end
+            else
+                emptyStreak += 1
+                say("Hop Server", string.format("Không có server phù hợp (%d), thử lại... %s", emptyStreak, S.ResumeInfo or ""))
+                if emptyStreak >= 3 then
+                    -- Cuối cùng: teleport ngẫu nhiên về cùng PlaceId
+                    local failed = attemptJoin({ Via = "Teleport" }, browser, reason)
+                    emptyStreak = failed and 0 or emptyStreak
+                    queued = false
+                else
+                    task.wait(2.5)
+                end
+            end
         end
     end
     S.Hopping = false
@@ -1978,8 +2170,13 @@ end)
 
 connect(hopBtn.Activated, function()
     if S.Hopping then return end
+    -- Dừng luồng farm trước để không tranh chấp với hop
+    if farmThread then pcall(task.cancel, farmThread); farmThread = nil end
+    stopRuntimeState()
+    S.Running = true
+    runBtn.Text = "DỪNG"
+    runBtn.BackgroundColor3 = C.Accent
     task.spawn(function()
-        S.Running = true
         hopServer("Hop Server thủ công")
     end)
 end)
