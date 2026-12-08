@@ -8,7 +8,7 @@
 --   5. Farm Mastery Buddy Sword tại đảo Tiki (gom 2 quái 1 lần + Kill Aura Melee nâng cao)
 --   6. Farm Mastery Venom Bow tại đảo Tiki (gom 2 quái 1 lần + Aim chuẩn + chỉ đánh thường M1)
 -- Cách chỉnh cấu hình (tuỳ chọn trước khi chạy):
---   getgenv().CuongConfig = { BuddyMastery = 600, BowMastery = 600, AutoHopBoss = true }
+--   getgenv().CuongConfig = { BuddyMastery = 300, BowMastery = 300, AutoHopBoss = true }
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local env = type(getgenv) == "function" and getgenv() or _G
@@ -30,14 +30,23 @@ def("BowUseSkills", false)        -- Mặc định FALSE: Venom Bow chỉ dùng 
 def("BowSkillKeys", {"Z", "X"})   -- Chỉ dùng nếu bật BowUseSkills = true
 def("AutoStats", true)            -- Tự động chia đều điểm vào Máu, Năng lượng, Kiếm, Súng
 def("StatMaxCap", 2800)           -- Giới hạn điểm tối đa mỗi dòng (tự phát hiện nếu chạm trần sớm hơn)
+def("AutoRefundStats", true)      -- Sau khi đủ Buddy + Venom: reset chỉ số (2500 Fragments) rồi chia đều lại Melee/Defense/Sword/Gun
+def("AutoRandomFruit", true)      -- Tự động random trái ác quỷ (Cousin) từ xa
+def("RandomFruitInterval", 60)    -- Giây giữa 2 lần thử random
+def("AutoStoreFruit", true)       -- Tự động cất trái ác quỷ vào kho từ xa
 def("AutoHopBoss", true)          -- Tự động Hop Server khi boss chưa ra hoặc đánh xong không rớt đồ
 def("BossWaitSeconds", 7)         -- Thời gian chờ stream quái sau khi bay tới điểm spawn boss
 def("HopRegion", "")              -- Lọc vùng hop (vd: "Singapore"), để "" là mọi vùng
 def("HopMinPlayers", 3)          -- Chỉ hop vào server có ít nhất N người
 def("HopCombatWait", 8)          -- Chờ tối đa N giây cho hết combat trước khi hop
 def("ScriptFile", nil)            -- Tên file script trong workspace executor (để tự chạy lại sau hop)
-def("HoverMelee", 4.2)            -- Độ cao tối ưu (khoảng cách thực ~5.3 studs <= 8 studs, chém trúng cả 2 quái)
-def("HorizMelee", 3.2)            -- Độ lệch ngang để hitbox kiếm quét xuyên tâm 2 quái và không lỗi NaN góc nhìn
+def("HoverMelee", 15)             -- Kill Aura XA: đứng cao trên quái (khoảng cách thực ~20 studs) để quái không đánh trúng
+def("HorizMelee", 14)             -- Kill Aura XA: độ lệch ngang so với quái (Net RegisterHit vẫn gây sát thương, không cần đứng sát)
+def("HoverMeleeNear", 4.2)         -- DỰ PHÒNG: nếu đứng xa không gây dame thì tự lại gần (cao)
+def("HorizMeleeNear", 3.2)         -- DỰ PHÒNG: nếu đứng xa không gây dame thì tự lại gần (ngang)
+def("FarNoDamageTimeout", 3.5)    -- Sau N giây đứng xa mà quái không mất máu -> chuyển sang đứng gần
+def("HoverBoss", 4.2)             -- Đứng gần khi đánh boss (skill Godhuman cần tầm ngắn)
+def("HorizBoss", 3.2)
 def("HoverBow", 20)               -- Độ cao đứng trên quái khi bắn Venom Bow
 def("HorizBow", 11)               -- Độ lệch ngang khi bắn cung để có góc bắn thoáng
 def("KillAuraRange", 60)          -- Bán kính quét quái của Kill Aura Melee
@@ -114,7 +123,11 @@ local S = {
     Status = "Đang chuẩn bị...",
     Buddy = "0",
     Bow = "0",
-    StatsText = "Máu: ? | NL: ? | Kiếm: ? | Súng: ?",
+    StatsText = "Melee: ? | Defense: ? | Sword: ? | Gun: ?",
+    FruitText = "🍎 Trái: chưa cất | Random: chờ",
+    FruitStored = 0,
+    FruitRandomInfo = "chờ",
+    RefundTried = false,
     AimTarget = nil,      -- BasePart mục tiêu đang ngắm cho Bow / Skill
     AimActive = false,
 }
@@ -362,8 +375,8 @@ local function readStatLevels()
         end
     end
     S.StatsText = string.format(
-        "Máu: %d | NL: %d | Kiếm: %d | Súng: %d (Dư: %d)",
-        levels.Defense or 0, levels.Melee or 0, levels.Sword or 0, levels.Gun or 0, pts
+        "Melee %d | Defense %d | Sword %d | Gun %d (dư %d)",
+        levels.Melee or 0, levels.Defense or 0, levels.Sword or 0, levels.Gun or 0, pts
     )
     return pts, levels, allFound
 end
@@ -1554,7 +1567,7 @@ local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames)
                 local bRoot = boss.HumanoidRootPart
                 say(stageTitle, string.format("Đang đánh %s (HP: %d / %d)", boss.Name, math.floor(bHum.Health), math.floor(bHum.MaxHealth)))
 
-                positionNearTarget(bRoot.Position, Cfg.HoverMelee, Cfg.HorizMelee)
+                positionNearTarget(bRoot.Position, Cfg.HoverBoss, Cfg.HorizBoss)
                 if weapon then
                     performMeleeKillAura(weapon, { boss })
                     tryCastAimedSkills(weapon, bRoot, { "Z", "X", "C" })
@@ -1623,6 +1636,7 @@ local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
     end
 
     local patrolIdx = 1
+    local nearFallback, farFails = false, 0   -- tự động lại gần nếu đứng xa không gây được dame
     while S.Running and not S.Destroyed and getMastery(toolName) < targetMastery do
         ensureTeamAndReady()
         distributeStatsEvenly()
@@ -1693,8 +1707,20 @@ local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
                     if b and isValidMob(b) and (b.HumanoidRootPart.Position - midPos).Magnitude <= 12 then
                         midPos = (midPos + b.HumanoidRootPart.Position) * 0.5
                     end
-                    say(stageTitle, string.format("Kill Aura [%d quái] %s (%d HP)", countNow, a.Name, math.floor(curHp)))
-                    positionNearTarget(midPos, Cfg.HoverMelee, Cfg.HorizMelee)
+                    -- Đứng XA để quái (đang bị khóa tại chỗ, WalkSpeed = 0) không chạm được mình.
+                    -- Nếu xa mà quái không mất máu -> tạm lại gần; sau 2 lần thất bại thì đứng gần luôn.
+                    local noDmg = os.clock() - lastDmgAt
+                    if not nearFallback and noDmg > (tonumber(Cfg.FarNoDamageTimeout) or 3.5) then
+                        nearFallback = true
+                        farFails += 1
+                    elseif nearFallback and farFails < 2 and noDmg < 0.6 then
+                        nearFallback = false
+                    end
+                    local standH, standHz = Cfg.HoverMelee, Cfg.HorizMelee
+                    if nearFallback then standH, standHz = Cfg.HoverMeleeNear, Cfg.HorizMeleeNear end
+                    say(stageTitle, string.format("Kill Aura %s [%d quái] %s (%d HP)",
+                        nearFallback and "GẦN" or "XA AN TOÀN", countNow, a.Name, math.floor(curHp)))
+                    positionNearTarget(midPos, standH, standHz)
                     if tool then
                         performMeleeKillAura(tool, b and { a, b } or { a })
                         if Cfg.BuddyUseSkills then
@@ -1722,6 +1748,114 @@ local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
     end
 end
 
+-- ═══════════════════════════════════════════════════════════════════════════
+-- GIAI ĐOẠN 6: CÂN BẰNG LẠI CHỈ SỐ (MELEE / DEFENSE / SWORD / GUN) SAU KHI ĐỦ BUDDY + VENOM
+-- ═══════════════════════════════════════════════════════════════════════════
+local function readFragments()
+    local d = lp:FindFirstChild("Data")
+    local f = d and d:FindFirstChild("Fragments")
+    return f and tonumber(f.Value) or 0
+end
+
+-- Reset (refund) toàn bộ điểm chỉ số: tốn 2500 Fragments; trả về true nếu điểm trả lại tăng lên
+local function refundStatPoints()
+    if readFragments() < 2500 then return false, "Không đủ 2500 Fragments" end
+    local before = readStatLevels()
+    pcall(function() CommF:InvokeServer("BlackbeardReward", "Refund", "1") end)
+    task.wait(0.7)
+    pcall(function() CommF:InvokeServer("BlackbeardReward", "Refund", "2") end)
+    task.wait(1.6)
+    local after = readStatLevels()
+    if after > before then
+        table.clear(cappedStats)
+        return true, "Đã reset chỉ số (+" .. (after - before) .. " điểm)"
+    end
+    return false, "Reset chỉ số không thành công (cần đứng đúng NPC hoặc server chặn)"
+end
+
+local function stageRebalanceStats()
+    say("6/6 Cân bằng chỉ số", "Kiểm tra độ chênh Melee / Defense / Sword / Gun...")
+    if Cfg.AutoStats == false then return end
+    local pts, levels, allFound = readStatLevels()
+    if not allFound then
+        say(nil, "Chưa đọc được chỉ số, bỏ qua")
+        return
+    end
+    local total, minV, maxV = pts, math.huge, 0
+    for _, name in ipairs(STAT_ORDER) do
+        total += levels[name]
+        minV = math.min(minV, levels[name])
+        maxV = math.max(maxV, levels[name])
+    end
+    local tolerance = math.max(3, math.floor(total * 0.02))
+
+    if maxV - minV > tolerance and Cfg.AutoRefundStats ~= false and not S.RefundTried then
+        S.RefundTried = true
+        say(nil, "Đang reset chỉ số để chia đều lại...")
+        local _, msg = refundStatPoints()
+        say(nil, msg)
+        task.wait(1)
+    end
+
+    for _ = 1, 5 do
+        if not S.Running then return end
+        distributeStatsEvenly()
+        task.wait(0.5)
+    end
+    say(nil, "Đã chia đều: " .. S.StatsText)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- AUTO RANDOM + CẤT TRÁI ÁC QUỶ TỪ XA (chạy nền, không cần đứng gần NPC)
+-- ═══════════════════════════════════════════════════════════════════════════
+local function isFruitTool(t)
+    if not (t and t:IsA("Tool")) then return false end
+    local tip = tostring(t.ToolTip or "")
+    local kind = tostring(t:GetAttribute("WeaponType") or "")
+    return tip == "Blox Fruit" or kind == "Blox Fruit" or kind == "Demon Fruit"
+end
+
+local function storeAllFruits()
+    local found = {}
+    for _, container in ipairs({ lp:FindFirstChildOfClass("Backpack"), char() }) do
+        if container then
+            for _, t in ipairs(container:GetChildren()) do
+                if isFruitTool(t) then found[#found + 1] = t end
+            end
+        end
+    end
+    for _, t in ipairs(found) do
+        if not (S.Running and not S.Destroyed) then break end
+        local function stillOwned()
+            return t.Parent ~= nil and (t.Parent == lp:FindFirstChildOfClass("Backpack") or t.Parent == char())
+        end
+        local original = t:GetAttribute("OriginalName")
+        pcall(function() CommF:InvokeServer("StoreFruit", original or t.Name, t) end)
+        task.wait(0.4)
+        if stillOwned() then
+            -- Thử lại bằng tên hiển thị nếu tên gốc bị từ chối
+            pcall(function() CommF:InvokeServer("StoreFruit", t.Name, t) end)
+            task.wait(0.4)
+        end
+        if not stillOwned() then S.FruitStored += 1 end
+    end
+    S.FruitText = string.format("🍎 Đã cất: %d trái | Random: %s", S.FruitStored, S.FruitRandomInfo)
+end
+
+local function tryRandomFruit()
+    local ok, res = pcall(function() return CommF:InvokeServer("Cousin", "Buy") end)
+    if not ok then
+        S.FruitRandomInfo = "lỗi remote"
+    elseif type(res) == "string" then
+        S.FruitRandomInfo = res:sub(1, 22)
+    elseif res then
+        S.FruitRandomInfo = "đã mua!"
+    else
+        S.FruitRandomInfo = "chưa đủ điều kiện"
+    end
+    S.FruitText = string.format("🍎 Đã cất: %d trái | Random: %s", S.FruitStored, S.FruitRandomInfo)
+end
+
 -- Luồng chạy tổng hợp
 local function runPipeline()
     if not ensureTeamAndReady() then return end
@@ -1744,6 +1878,9 @@ local function runPipeline()
     distributeStatsEvenly()
     stageFarmMastery("5/5 Mastery Venom Bow", { "Venom Bow", "Serpent Bow" }, tonumber(Cfg.BowMastery) or 600, "bow")
 
+    if not S.Running or S.Hopping then return end
+    stageRebalanceStats()
+
     if S.Running and not S.Hopping then
         AimEngine:Clear()
         cancelTween()
@@ -1757,6 +1894,21 @@ local statsWorker = task.spawn(function()
         if S.Running and alive() then
             pcall(distributeStatsEvenly)
             pcall(updateMasteryDisplay)
+        end
+        task.wait(2.5)
+    end
+end)
+
+-- Vòng lặp nền: cất trái ác quỷ từ xa + tự động random trái
+local fruitWorker = task.spawn(function()
+    local nextRandomAt = os.clock() + 10
+    while not S.Destroyed do
+        if S.Running and alive() then
+            if Cfg.AutoStoreFruit ~= false then pcall(storeAllFruits) end
+            if Cfg.AutoRandomFruit ~= false and os.clock() >= nextRandomAt then
+                nextRandomAt = os.clock() + math.max(15, tonumber(Cfg.RandomFruitInterval) or 60)
+                pcall(tryRandomFruit)
+            end
         end
         task.wait(2.5)
     end
@@ -2027,14 +2179,14 @@ corner(statCard, 10)
 stroke(statCard, C.SoftPink, 1, 0.65)
 
 local lStats = make("TextLabel", {
-    Text = S.StatsText,
+    Text = S.StatsText .. "\n" .. S.FruitText,
     Font = Enum.Font.GothamBold,
-    TextSize = 13,
+    TextSize = 12,
     TextColor3 = C.SoftPink,
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
     TextXAlignment = Enum.TextXAlignment.Center,
-    TextTruncate = Enum.TextTruncate.AtEnd,
+    TextWrapped = true,
     BackgroundTransparency = 1,
 }, statCard)
 
@@ -2202,7 +2354,7 @@ connect(RunService.RenderStepped, function(dt)
         lStatus.Text = S.Status
         lBuddy.Text = S.Buddy .. " / " .. tostring(Cfg.BuddyMastery)
         lBow.Text   = S.Bow   .. " / " .. tostring(Cfg.BowMastery)
-        lStats.Text = S.StatsText
+        lStats.Text = S.StatsText .. "\n" .. S.FruitText
     end
     local pulse = math.sin(animT * 3.2) * 3
     toggleBtn.Size = UDim2.fromOffset(58 + pulse, 58 + pulse)
@@ -2217,6 +2369,7 @@ function API.Destroy()
     S.Hopping = false
     if farmThread then pcall(task.cancel, farmThread); farmThread = nil end
     if statsWorker then pcall(task.cancel, statsWorker); statsWorker = nil end
+    if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
     stopRuntimeState()
     AimEngine:Destroy()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
