@@ -51,8 +51,9 @@ def("BowSkillKeys", {"Z", "X"})   -- Chỉ dùng nếu bật BowUseSkills = true
 def("AutoStats", true)            -- Tự động chia đều điểm vào Máu, Năng lượng, Kiếm, Súng
 def("StatMaxCap", 2800)           -- Giới hạn điểm tối đa mỗi dòng (tự phát hiện nếu chạm trần sớm hơn)
 def("AutoRefundStats", true)      -- Sau khi đủ Buddy + Venom: reset chỉ số (2500 Fragments) rồi chia đều lại Melee/Defense/Sword/Gun
-def("AutoRandomFruit", true)      -- Tự động random trái ác quỷ (Cousin) từ xa
-def("RandomFruitInterval", 60)    -- Giây giữa 2 lần thử random
+def("AutoRandomFruit", true)      -- Tự động random trái ác quỷ từ NPC Zioles (Blox Fruit Gacha)
+def("AutoVisitGachaNPC", true)    -- Tự qua cổng Mansion / bay tới đứng cạnh NPC Zioles để random trái khi hết hồi chiêu
+def("RandomFruitInterval", 60)    -- Giây giữa 2 lần kiểm tra random trái
 def("AutoStoreFruit", true)       -- Tự động cất trái ác quỷ vào kho từ xa
 def("AutoHopBoss", true)          -- Tự động Hop Server khi boss chưa ra hoặc đánh xong không rớt đồ
 def("BossWaitSeconds", 4)         -- Thời gian chờ stream boss tại đúng 1 điểm spawn duy nhất (nhanh, không bay lặp)
@@ -74,7 +75,8 @@ def("SafeHpResumePct", 0.75)      -- Hồi máu lên lại 75% mới quay lại 
 def("KillAuraRange", 60)          -- Bán kính quét quái của Kill Aura Melee
 def("BringPairRadius", 240)       -- Khoảng cách tối đa gom con quái thứ 2 lại gần con thứ 1
 def("TikiSearchRadius", 1600)     -- Bán kính nhận diện quái thuộc khu vực đảo Tiki
-def("CameraAim", true)            -- Xoay camera hỗ trợ ngắm mục tiêu khi bắn cung / dùng skill
+def("CameraAim", true)            -- Xoay camera hỗ trợ ngắm mục tiêu khi bắn cung / dùng skill (KHÔNG áp dụng cho Võ)
+def("MeleeAim", false)            -- Mặc định FALSE: tắt hoàn toàn Aim khi dùng Võ (Melee / Godhuman)
 def("FixLag", true)               -- Tự bật Fix Lag mức độ Trung Bình - Cao (mượt FPS, giữ nguyên UI & nhân vật)
 def("FixLagStripTextures", true)  -- Xoá texture/decal nặng của Map & Quái sang SmoothPlastic
 def("AnimeImage", nil)            -- URL ảnh png/jpg hoặc "rbxassetid://..."
@@ -428,7 +430,7 @@ end
 -- Khai báo trước hàm travel để positionNearTarget gọi được khi ở xa mục tiêu
 local travel
 
-local function positionNearTarget(targetPos, height, horizOffset)
+local function positionNearTarget(targetPos, height, horizOffset, pitchToTarget)
     local r = root()
     if not r then return end
     local myPos = r.Position
@@ -441,7 +443,9 @@ local function positionNearTarget(targetPos, height, horizOffset)
         if not r then return end
     end
     S.IsFlying = false
-    local cf = safeLookCFrame(standPos, targetPos)
+    -- Khi dùng Võ / Melee hover trên đầu: giữ nhân vật đứng thẳng tự nhiên, chỉ chúi góc nhìn 3D khi bắn Cung (pitchToTarget = true)
+    local lookPos = pitchToTarget and targetPos or Vector3.new(targetPos.X, standPos.Y, targetPos.Z)
+    local cf = safeLookCFrame(standPos, lookPos)
     S.HoldCFrame = cf
     S.FlightGoalPos = cf.Position
     S.FlightLookCF = cf.Rotation
@@ -842,11 +846,23 @@ end
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- HỆ THỐNG AIM CHUẨN (MOUSE HOOK + HITSCAN SHOOTTYPES + CAMERA AIM)
--- Dùng chung cho: Đòn đánh thường của Venom Bow & Skill tại đảo Tiki / Boss
+-- Dùng cho Venom Bow (M1) & Skill vũ khí — TỰ ĐỘNG TẮT HOÀN TOÀN KHI DÙNG VÕ (MELEE)
 -- ═══════════════════════════════════════════════════════════════════════════
+local function isMeleeTool(tool)
+    if not (tool and tool:IsA("Tool")) then return false end
+    local tip = tostring(tool.ToolTip or "")
+    local wt = tostring(tool:GetAttribute("WeaponType") or "")
+    return tip == "Melee" or tip == "Combat" or wt == "Melee"
+end
+
 local AimEngine = { InstalledMouse = false, InstalledShoot = false }
 
 local function getAimPart()
+    local c = lp.Character
+    local held = c and c:FindFirstChildOfClass("Tool")
+    if held and isMeleeTool(held) and Cfg.MeleeAim ~= true then
+        return nil
+    end
     local p = S.AimTarget
     if S.AimActive and typeof(p) == "Instance" and p:IsA("BasePart") and p.Parent then
         local m = p.Parent
@@ -970,6 +986,12 @@ function AimEngine:Install()
 end
 
 function AimEngine:Lock(part)
+    local c = lp.Character
+    local held = c and c:FindFirstChildOfClass("Tool")
+    if held and isMeleeTool(held) and Cfg.MeleeAim ~= true then
+        self:Clear()
+        return
+    end
     S.AimTarget = part
     S.AimActive = part ~= nil
     if part and Cfg.CameraAim then
@@ -1136,7 +1158,8 @@ local function performMeleeKillAura(tool, priorityMobs, isBossFight)
     end
     if #hitList == 0 then return end
 
-    AimEngine:Lock(hitList[1][2])
+    -- Tắt Aim khi đánh thường Võ / Kiếm (Kill Aura M1 dùng hitbox + RegisterHit trực tiếp, không khoá camera người chơi)
+    AimEngine:Clear()
 
     -- Lớp 1: Native CombatController:Attack (chuẩn Blox Fruits bản mới)
     local now = os.clock()
@@ -1249,7 +1272,11 @@ local function tryCastAimedSkills(tool, targetPart, keys)
         local id = tool.Name .. "_" .. k
         if os.clock() >= (skillNextTry[id] or 0) and isSkillReadyOnHUD(tool, k) then
             skillNextTry[id] = os.clock() + 1.4
-            AimEngine:Lock(targetPart)
+            if not isMeleeTool(tool) or Cfg.MeleeAim == true then
+                AimEngine:Lock(targetPart)
+            else
+                AimEngine:Clear()
+            end
             heldKey = Enum.KeyCode[k]
             pcall(function() VIM:SendKeyEvent(true, heldKey, false, game) end)
             task.wait(0.06)
@@ -2009,6 +2036,8 @@ end
 return ensureIslandSpawnPoint
 end)()
 
+local FruitAuto
+
 -- Giai đoạn 2 & 3: Săn Boss lấy vật phẩm + Set Spawn tại đảo + Hop Server nếu boss không có hoặc đánh xong không rớt
 local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames, spawnZoneKey)
     local primaryDrop = dropNames[1]
@@ -2028,6 +2057,7 @@ local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames, spaw
     while S.Running and not S.Destroyed do
         ensureTeamAndReady()
         distributeStatsEvenly()
+        if FruitAuto then FruitAuto.VisitNpcIfDue(stageTitle) end
         if ownsAnyDrop(false) then
             updateMasteryDisplay()
             return
@@ -2205,6 +2235,7 @@ local function stageFarmMastery(stageTitle, toolCandidates, fallbackMastery, mod
     while S.Running and not S.Destroyed and getMastery(toolName) < currentTargetCap() do
         ensureTeamAndReady()
         distributeStatsEvenly()
+        if FruitAuto then FruitAuto.VisitNpcIfDue(stageTitle) end
         ensureIslandSpawnPoint("Tiki", stageTitle)
         maintainBuffs(true)
 
@@ -2250,6 +2281,12 @@ local function stageFarmMastery(stageTitle, toolCandidates, fallbackMastery, mod
                 if checkLowHpRetreat(stageTitle, anchorPos) then
                     lastDmgAt = os.clock()
                     continue
+                end
+                if FruitAuto and FruitAuto.IsNpcVisitDue() then
+                    clearHoldPosition()
+                    AimEngine:Clear()
+                    FruitAuto.VisitNpcIfDue(stageTitle)
+                    break
                 end
 
                 -- Nếu con thứ 2 chết trước, tự động nhặt thêm 1 con gần đó để luôn giữ cặp 2 quái
@@ -2307,7 +2344,7 @@ local function stageFarmMastery(stageTitle, toolCandidates, fallbackMastery, mod
                     local bowH = math.max(18, tonumber(Cfg.HoverBow) or 24)
                     local bowHz = tonumber(Cfg.HorizBow) or 10
                     say(stageTitle, string.format("Aim Cung M1 [%d quái] %s (%d HP)", countNow, a.Name, math.floor(curHp)))
-                    positionNearTarget(midPos, bowH, bowHz)
+                    positionNearTarget(midPos, bowH, bowHz, true)
                     if tool then
                         performBowNormalAttack(tool, a)
                         if Cfg.BowUseSkills == true then
@@ -2521,13 +2558,13 @@ return stageRebalanceStats
 end)()
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- AUTO RANDOM FRUIT (COUSIN / ZIOLES) + STORE FRUITS TỪ XA CHUẨN BLOX FRUITS
---   - Phân biệt chuẩn Trái vật lý trong balo vs Trái đã ăn trên người (ToolTip == "Blox Fruit")
---   - Đổi tên hiển thị ("Flame Fruit", "Buddha Fruit"...) sang đúng mã kho ("Flame-Flame", "Human-Human: Buddha"...)
---   - Gọi đủ 2 bước Gacha ("Cousin","Check" -> "Cousin","Buy") có chống treo timeout
---   - Tự bắt sự kiện ChildAdded để cất trái ngay lập tức khi vừa random ra hoặc nhặt được
+-- AUTO RANDOM FRUIT TỪ NPC ZIOLES (BLOX FRUIT GACHA) + STORE FRUITS CHUẨN BLOX FRUITS
+--   - Khắc phục lỗi gọi "Cousin","Buy" từ xa bị server chặn khoảng cách trả về nil/false rồi báo nhầm "đang hồi chiêu"
+--   - Tự bắt thông báo thật từ CommE / PlayerGui.Main.Notification + đối chiếu số Trái trong Balo & số Beli giảm
+--   - Khi remote từ xa bị chặn khoảng cách: tự qua cổng Mansion (requestEntrance) / bay thẳng tới đứng cạnh NPC Zioles để mua
+--   - Lưu mốc hồi chiêu thực tế theo UserId (file + getgenv) để khi Hop Server săn Boss không phải bay về Mansion lặp lại
 -- ═══════════════════════════════════════════════════════════════════════════
-local FruitAuto = (function()
+FruitAuto = (function()
 local FRUIT_ALIASES = {
     buddha     = { "Human-Human: Buddha", "Buddha-Buddha" },
     humanbuddha= { "Human-Human: Buddha", "Buddha-Buddha" },
@@ -2556,20 +2593,125 @@ local FRUIT_ALIASES = {
     dragoneast = { "Dragon (East)-Dragon (East)", "Dragon-Dragon" },
 }
 
-local failedStoreUntil = setmetatable({}, { __mode = "k" })
-local nextStoreAt, nextGachaAt = 0, os.clock() + 4
-local watchedBag, watchedChar, bagFruitConn, charFruitConn = nil, nil, nil, nil
+local MANSION_PORTAL_1 = Vector3.new(-12471.17, 374.94, -7551.68)
+local MANSION_PORTAL_2 = Vector3.new(-12463.60, 374.94, -7551.68)
+local ZIOLES_SEA3_CF   = CFrame.new(-12553.8, 332.4, -7621.9)
+local ZIOLES_SEA2_CF   = CFrame.new(-390.1, 73.2, 297.5)
+local ZIOLES_SEA1_CF   = CFrame.new(-1437.2, 61.9, 17.5)
 
+local gachaFile = "CuongDzHub_Gacha_" .. tostring(lp.UserId) .. ".json"
+local failedStoreUntil = setmetatable({}, { __mode = "k" })
+local nextStoreAt, nextGachaProbeAt = 0, os.clock() + 3
+local needNpcVisit = false
+local visitingNpc = false
+local lastRemoteProbed = false
+local cooldownUntilUnix = tonumber(env._CuongGachaUntilUnix) or 0
+local lastNotifyMsg, lastNotifyAt = "", 0
+local watchedBag, watchedChar, bagFruitConn, charFruitConn, commEConn = nil, nil, nil, nil, nil
+
+-- Đọc mốc hồi chiêu đã lưu từ phiên trước (tránh bay về Mansion vô ích mỗi lần Hop Server săn Boss)
+if cooldownUntilUnix <= 0 and type(isfile) == "function" and type(readfile) == "function" then
+    pcall(function()
+        if isfile(gachaFile) then
+            local data = HttpService:JSONDecode(readfile(gachaFile))
+            if type(data) == "table" and type(data.Until) == "number" and data.Until > os.time() and data.Until <= os.time() + 7500 then
+                cooldownUntilUnix = data.Until
+                env._CuongGachaUntilUnix = cooldownUntilUnix
+            end
+        end
+    end)
+end
+if Cfg.ForceCheckGacha == true then
+    cooldownUntilUnix = 0
+    env._CuongGachaUntilUnix = 0
+    Cfg.ForceCheckGacha = nil
+end
+
+local function saveCooldownUntil(unixTs)
+    cooldownUntilUnix = math.floor(tonumber(unixTs) or 0)
+    env._CuongGachaUntilUnix = cooldownUntilUnix
+    if type(writefile) == "function" then
+        pcall(function()
+            writefile(gachaFile, HttpService:JSONEncode({ Until = cooldownUntilUnix }))
+        end)
+    end
+end
+
+local function remainingCooldownSec()
+    return math.max(0, cooldownUntilUnix - os.time())
+end
+
+local function formatWaitSec(sec)
+    sec = math.max(0, math.floor(sec))
+    local h = math.floor(sec / 3600)
+    local m = math.floor((sec % 3600) / 60)
+    local s = sec % 60
+    if h > 0 then
+        return string.format("hồi %dh%02dp", h, m)
+    elseif m > 0 then
+        return string.format("hồi %dp%02ds", m, s)
+    end
+    return string.format("hồi %ds", s)
+end
+
+-- Bắt thông báo server từ Remotes.CommE (Blox Fruits báo "You have to wait X hours, Y minutes..." qua CommE chứ không trả chuỗi về InvokeServer)
+local CommE = Remotes and Remotes:FindFirstChild("CommE")
+if CommE and CommE:IsA("RemoteEvent") then
+    commEConn = CommE.OnClientEvent:Connect(function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            if type(v) == "string" and v ~= "" then
+                parts[#parts + 1] = v
+            end
+        end
+        if #parts > 0 then
+            lastNotifyMsg = table.concat(parts, " ")
+            lastNotifyAt = os.clock()
+        end
+    end)
+end
+
+local function readRecentNotificationText(sinceClock)
+    local chunks = {}
+    if lastNotifyAt >= sinceClock and lastNotifyMsg ~= "" then
+        chunks[#chunks + 1] = lastNotifyMsg
+    end
+    local pg = lp:FindFirstChildOfClass("PlayerGui")
+    local main = pg and pg:FindFirstChild("Main")
+    for _, folderName in ipairs({ "Notification", "Notifications" }) do
+        local box = main and main:FindFirstChild(folderName)
+        if box then
+            for _, d in ipairs(box:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible and type(d.Text) == "string" and d.Text ~= "" then
+                    chunks[#chunks + 1] = d.Text
+                end
+            end
+        end
+    end
+    return table.concat(chunks, " | ")
+end
+
+local function readBeliAndLevel()
+    local d = lp:FindFirstChild("Data")
+    local beliObj = d and d:FindFirstChild("Beli")
+    local lvObj = d and d:FindFirstChild("Level")
+    local beli = beliObj and tonumber(beliObj.Value) or 0
+    local lv = lvObj and tonumber(lvObj.Value) or 0
+    return beli, lv
+end
+
+-- Bảo toàn ĐẦY ĐỦ tất cả giá trị trả về (r1, r2, r3) của CommF:InvokeServer
 local function invokeCommTimeout(timeoutSec, ...)
-    local done, ok, res = false, false, nil
+    local done, packed = false, nil
     local args = table.pack(...)
     local th = task.spawn(function()
-        ok, res = pcall(function()
+        packed = table.pack(pcall(function()
             return CommF:InvokeServer(table.unpack(args, 1, args.n))
-        end)
+        end))
         done = true
     end)
-    local deadline = os.clock() + (timeoutSec or 3.5)
+    local deadline = os.clock() + (timeoutSec or 4.0)
     while not done and not S.Destroyed and os.clock() < deadline do
         task.wait(0.05)
     end
@@ -2577,7 +2719,7 @@ local function invokeCommTimeout(timeoutSec, ...)
         pcall(task.cancel, th)
         return false, "TIMEOUT"
     end
-    return ok, res
+    return table.unpack(packed, 1, packed.n)
 end
 
 -- Chỉ nhận diện TRÁI ÁC QUỶ VẬT LÝ (chưa ăn), bỏ qua kỹ năng Trái đã ăn (ToolTip == "Blox Fruit")
@@ -2588,6 +2730,34 @@ local function isPhysicalFruit(tool)
     if tool:GetAttribute("OriginalName") ~= nil then return true end
     if tool.Name:find("Fruit", 1, true) and tool:FindFirstChild("Fruit") ~= nil then return true end
     return tool.Name:match("%s+[Ff]ruit$") ~= nil
+end
+
+local function snapshotPhysicalFruits()
+    local set, count = {}, 0
+    for _, container in ipairs({ char(), lp:FindFirstChildOfClass("Backpack") }) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if isPhysicalFruit(item) then
+                    set[item] = true
+                    count += 1
+                end
+            end
+        end
+    end
+    return set, count
+end
+
+local function findNewPhysicalFruit(beforeSet)
+    for _, container in ipairs({ char(), lp:FindFirstChildOfClass("Backpack") }) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if isPhysicalFruit(item) and not beforeSet[item] then
+                    return item
+                end
+            end
+        end
+    end
+    return nil
 end
 
 local function buildFruitStoreCodes(item)
@@ -2696,7 +2866,6 @@ local function storeAllFruits()
                             end
                         end
                         if not stored and item.Parent then
-                            -- Kho đã đầy trái này (1/1): tạm ngưng thử lại trên trái trùng trong 45s để không spam remote
                             failedStoreUntil[item] = os.clock() + 45
                             fullName = item.Name:gsub("%s+[Ff]ruit$", "")
                         end
@@ -2710,47 +2879,457 @@ local function storeAllFruits()
     return storedAny
 end
 
-local function tryRandomFruit()
-    if Cfg.AutoRandomFruit == false or S.Hopping or not lp.Team then return end
-    -- Gacha Blox Fruits cần bước "Check" khởi tạo phiên trước khi "Buy"
-    local _, resCheck = invokeCommTimeout(3.5, "Cousin", "Check")
-    task.wait(0.15)
-    local okBuy, resBuy = invokeCommTimeout(3.5, "Cousin", "Buy")
+-- Phân tích thông báo / giá trị trả về từ server để lấy chính xác số giây hồi chiêu hoặc lỗi thiếu Beli
+local function classifyGachaResponse(...)
+    local texts = {}
+    local exactCooldownSec = nil
+    local priceBeli = nil
 
-    if okBuy and resBuy == true then
-        S.FruitRolled += 1
-        S.FruitRandomInfo = string.format("đã quay #%d!", S.FruitRolled)
-        nextGachaAt = os.clock() + math.max(30, tonumber(Cfg.RandomFruitInterval) or 60)
-        -- Vừa random ra trái mới -> quét cất ngay lập tức vào kho
-        if Cfg.AutoStoreFruit ~= false then
-            for _ = 1, 6 do
-                task.wait(0.25)
-                if S.Destroyed or not S.Running then break end
-                if storeAllFruits() and not hasUnstoredPhysicalFruit() then break end
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "number" then
+            if v >= 20000 then
+                priceBeli = v
+            elseif v > 0 and v <= 7500 then
+                exactCooldownSec = math.floor(v)
+            end
+        elseif type(v) == "string" and v ~= "" and v ~= "TIMEOUT" then
+            texts[#texts + 1] = v
+        end
+    end
+
+    local joined = table.concat(texts, " | ")
+    local clean = joined:gsub("<[^>]+>", "") -- bỏ tag RichText màu của Notification Blox Fruits
+    local low = clean:lower()
+
+    if low:find("money", 1, true) or low:find("beli", 1, true) or low:find("afford", 1, true) or low:find("not enough", 1, true) then
+        return "lack_beli", nil, priceBeli, clean
+    end
+    if low:find("level 50", 1, true) or low:find("lvl 50", 1, true) then
+        return "low_level", nil, priceBeli, clean
+    end
+
+    local hh, mm, ss = clean:match("(%d+):(%d+):(%d+)")
+    if hh and mm and ss then
+        exactCooldownSec = tonumber(hh) * 3600 + tonumber(mm) * 60 + tonumber(ss)
+    else
+        local m2, s2 = clean:match("(%d+):(%d+)")
+        if m2 and s2 then
+            exactCooldownSec = tonumber(m2) * 60 + tonumber(s2)
+        end
+    end
+
+    if not exactCooldownSec then
+        local hWord = tonumber(low:match("(%d+)%s*hour")) or 0
+        local mWord = tonumber(low:match("(%d+)%s*minute")) or 0
+        local sWord = tonumber(low:match("(%d+)%s*second")) or 0
+        if hWord > 0 or mWord > 0 or sWord > 0 then
+            exactCooldownSec = hWord * 3600 + mWord * 60 + sWord
+        end
+    end
+
+    if exactCooldownSec and exactCooldownSec > 0 then
+        return "cooldown", exactCooldownSec, priceBeli, clean
+    end
+    if low:find("wait", 1, true) or low:find("cooldown", 1, true) or low:find("come back", 1, true)
+        or low:find("hour", 1, true) or low:find("minute", 1, true) or low:find("time", 1, true) then
+        return "cooldown", 600, priceBeli, clean
+    end
+    return "unknown", nil, priceBeli, clean
+end
+
+-- Nhận diện đúng NPC Zioles / Blox Fruit Gacha (KHÔNG nhầm với Blox Fruit Dealer bán trái thường)
+local function isGachaNpcName(name)
+    local low = tostring(name or ""):lower()
+    return low == "blox fruit gacha"
+        or low == "zioles"
+        or low == "cousin"
+        or low:find("gacha", 1, true) ~= nil
+        or low:find("zioles", 1, true) ~= nil
+        or low:find("dealer cousin", 1, true) ~= nil
+end
+
+local function findGachaNpc()
+    for _, folder in ipairs({ Workspace:FindFirstChild("NPCs"), Workspace, RS:FindFirstChild("NPCs") }) do
+        if folder then
+            for _, obj in ipairs(folder:GetChildren()) do
+                if obj:IsA("Model") and isGachaNpcName(obj.Name) then
+                    local ok, piv = pcall(obj.GetPivot, obj)
+                    if ok and typeof(piv) == "CFrame" then
+                        return obj, piv
+                    end
+                    local hrp = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+                    if hrp and hrp:IsA("BasePart") then
+                        return obj, hrp.CFrame
+                    end
+                end
             end
         end
-    elseif resBuy == "TIMEOUT" or not okBuy then
-        S.FruitRandomInfo = "mạng trễ, thử lại..."
-        nextGachaAt = os.clock() + 15
-    else
-        local raw = tostring(resBuy ~= nil and resBuy or resCheck or "")
-        local low = raw:lower()
-        if low:find("time", 1, true) or low:find("wait", 1, true) or low:find("hour", 1, true) or low:find("minute", 1, true) or raw:find("%d+:%d+") then
-            local timer = raw:match("(%d+:%d+:%d+)") or raw:match("(%d+:%d+)")
-            S.FruitRandomInfo = timer and ("hồi " .. timer) or "đang hồi 2h"
-        elseif low:find("money", 1, true) or low:find("beli", 1, true) or low:find("afford", 1, true) then
-            S.FruitRandomInfo = "thiếu Beli"
-        elseif raw ~= "" and raw ~= "false" and raw ~= "nil" then
-            S.FruitRandomInfo = raw:sub(1, 22)
-        else
-            S.FruitRandomInfo = "đang hồi chiêu"
+    end
+    return nil, nil
+end
+
+local function getFallbackZiolesCF()
+    if SEA3_PLACES[game.PlaceId] then return ZIOLES_SEA3_CF end
+    if game.PlaceId == 4442272183 then return ZIOLES_SEA2_CF end
+    return ZIOLES_SEA1_CF
+end
+
+-- Hỗ trợ bấm nút mua trên Dialogue / GachaWindow nếu đứng cạnh NPC Zioles và game mở hộp thoại
+local function clickOpenGachaDialogueIfAny()
+    local pg = lp:FindFirstChildOfClass("PlayerGui")
+    local main = pg and pg:FindFirstChild("Main")
+    if not main then return end
+
+    local fireSig = env.firesignal or firesignal
+    local getConns = env.getconnections or getconnections
+    local function activateBtn(btn)
+        if not (btn and btn:IsA("GuiButton") and btn.Visible) then return false end
+        if type(fireSig) == "function" then
+            pcall(fireSig, btn.Activated)
+            pcall(fireSig, btn.MouseButton1Click)
+            return true
+        elseif type(getConns) == "function" then
+            for _, sig in ipairs({ btn.Activated, btn.MouseButton1Click }) do
+                local ok, list = pcall(getConns, sig)
+                if ok and type(list) == "table" then
+                    for _, c in ipairs(list) do
+                        pcall(function() c:Fire() end)
+                    end
+                end
+            end
+            return true
         end
-        nextGachaAt = os.clock() + math.max(30, tonumber(Cfg.RandomFruitInterval) or 60)
+        return false
+    end
+
+    local dlg = main:FindFirstChild("Dialogue")
+    if dlg and dlg:IsA("GuiObject") and dlg.Visible then
+        local opt1 = dlg:FindFirstChild("Option1", true)
+        if opt1 and opt1:IsA("GuiButton") then
+            activateBtn(opt1)
+            task.wait(0.2)
+        end
+        local cancelBtn = dlg:FindFirstChild("Cancel", true)
+        if cancelBtn and cancelBtn:IsA("GuiButton") then
+            activateBtn(cancelBtn)
+        end
+    end
+
+    local gw = main:FindFirstChild("GachaWindow", true)
+    if gw and gw:IsA("GuiObject") and gw.Visible then
+        for _, d in ipairs(gw:GetDescendants()) do
+            if d:IsA("GuiButton") and d.Visible then
+                local nm = (d.Name .. " " .. (d:IsA("TextButton") and d.Text or "")):lower()
+                if nm:find("buy", 1, true) or nm:find("roll", 1, true) or nm:find("spin", 1, true) or nm:find("beli", 1, true) then
+                    activateBtn(d)
+                    task.wait(0.25)
+                    break
+                end
+            end
+        end
+        for _, d in ipairs(gw:GetDescendants()) do
+            if d:IsA("GuiButton") and d.Visible then
+                local nm = d.Name:lower()
+                if nm:find("close", 1, true) or nm:find("exit", 1, true) or nm:find("cancel", 1, true) then
+                    activateBtn(d)
+                    break
+                end
+            end
+        end
+    end
+end
+
+-- Thực hiện 1 lượt gọi Gacha chuẩn + kiểm chứng kết quả thật (Balo có trái mới / Beli giảm / thông báo server)
+local function executeGachaRollAttempt(nearNpcModel)
+    local beforeSet, _ = snapshotPhysicalFruits()
+    local beliBefore, lv = readBeliAndLevel()
+    if lv > 0 and lv < 50 then
+        return "low_level", nil
+    end
+    if beliBefore > 0 and beliBefore < 20000 then
+        return "lack_beli", nil
+    end
+
+    local sinceClock = os.clock()
+    if nearNpcModel then
+        local firePrompt = env.fireproximityprompt or fireproximityprompt
+        local fireClick = env.fireclickdetector or fireclickdetector
+        if type(firePrompt) == "function" then
+            local pp = nearNpcModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if pp then pcall(firePrompt, pp) end
+        end
+        if type(fireClick) == "function" then
+            local cd = nearNpcModel:FindFirstChildWhichIsA("ClickDetector", true)
+            if cd then pcall(fireClick, cd) end
+        end
+    end
+
+    local function waitRollReplication(maxWait)
+        local nf = nil
+        local bNow = beliBefore
+        local dl = os.clock() + (maxWait or 0.65)
+        repeat
+            nf = findNewPhysicalFruit(beforeSet)
+            bNow = readBeliAndLevel()
+            if nf or (beliBefore > 0 and bNow < beliBefore) then break end
+            task.wait(0.12)
+        until os.clock() >= dl
+        return nf, bNow
+    end
+
+    -- Lượt 1: Gọi trực tiếp ("Cousin", "Buy") để KHÔNG bị vướng debounce 0.5s-0.8s của lệnh "Check" phía trước
+    local okBuy, b1, b2, b3 = invokeCommTimeout(3.8, "Cousin", "Buy")
+    local newFruit, beliAfter = waitRollReplication(0.6)
+    local okChk, c1, c2, c3 = false, nil, nil, nil
+
+    local rolledOk = (newFruit ~= nil)
+        or (beliBefore > 0 and beliAfter < beliBefore)
+        or (okBuy and b1 == true)
+
+    -- Lượt 2 (dự phòng khi đứng cạnh NPC Zioles hoặc bản game bắt buộc mở phiên "Check" trước "Buy"): chờ đủ 0.9s qua debounce
+    if not rolledOk then
+        local preNotify = readRecentNotificationText(sinceClock)
+        local preKind = classifyGachaResponse(b1, b2, b3, preNotify)
+        if preKind ~= "cooldown" and preKind ~= "lack_beli" and preKind ~= "low_level" then
+            task.wait(0.65)
+            okChk, c1, c2, c3 = invokeCommTimeout(3.5, "Cousin", "Check")
+            task.wait(0.9)
+            okBuy, b1, b2, b3 = invokeCommTimeout(3.8, "Cousin", "Buy")
+            if nearNpcModel then
+                pcall(clickOpenGachaDialogueIfAny)
+            end
+            newFruit, beliAfter = waitRollReplication(0.75)
+            rolledOk = (newFruit ~= nil)
+                or (beliBefore > 0 and beliAfter < beliBefore)
+                or (okBuy and b1 == true)
+        end
+    end
+
+    if rolledOk then
+        local fruitLabel = nil
+        if newFruit then
+            fruitLabel = newFruit.Name:gsub("%s+[Ff]ruit$", "")
+        elseif type(b1) == "string" and b1 ~= "" and b1 ~= "TIMEOUT" then
+            fruitLabel = b1:sub(1, 18)
+        end
+        S.FruitRolled += 1
+        S.FruitRandomInfo = fruitLabel
+            and string.format("đã quay #%d (%s)!", S.FruitRolled, fruitLabel)
+            or string.format("đã quay #%d!", S.FruitRolled)
+        saveCooldownUntil(os.time() + 7205)
+        needNpcVisit = false
+        refreshFruitDisplay()
+
+        if Cfg.AutoStoreFruit ~= false then
+            for _ = 1, 6 do
+                if S.Destroyed or not S.Running then break end
+                if storeAllFruits() and not hasUnstoredPhysicalFruit() then break end
+                task.wait(0.25)
+            end
+        end
+        return "rolled", nil
+    end
+
+    if b1 == "TIMEOUT" or (not okBuy and not okChk) then
+        return "timeout", nil
+    end
+
+    local notifyText = readRecentNotificationText(sinceClock)
+    local kind, cdSec, priceBeli = classifyGachaResponse(b1, b2, b3, c1, c2, c3, notifyText)
+    if priceBeli and beliBefore > 0 and beliBefore < priceBeli then
+        return "lack_beli", nil
+    end
+    return kind, cdSec
+end
+
+-- Bước 1 (chạy nền nhẹ): thử từ xa hoặc cập nhật đồng hồ đếm ngược; nếu bị chặn khoảng cách -> đặt cờ ghé NPC Zioles
+local function probeRemoteGacha()
+    if Cfg.AutoRandomFruit == false or S.Hopping or visitingNpc or not lp.Team then return end
+
+    local rem = remainingCooldownSec()
+    if rem > 0 then
+        needNpcVisit = false
+        S.FruitRandomInfo = formatWaitSec(rem)
+        nextGachaProbeAt = os.clock() + 15
+        refreshFruitDisplay()
+        return
+    end
+
+    local beli, lv = readBeliAndLevel()
+    if lv > 0 and lv < 50 then
+        S.FruitRandomInfo = "cần Lv 50+"
+        nextGachaProbeAt = os.clock() + 60
+        refreshFruitDisplay()
+        return
+    end
+    if beli > 0 and beli < 20000 then
+        S.FruitRandomInfo = "thiếu Beli"
+        nextGachaProbeAt = os.clock() + 45
+        refreshFruitDisplay()
+        return
+    end
+
+    lastRemoteProbed = true
+    local outcome, cdSec = executeGachaRollAttempt(nil)
+    if outcome == "rolled" then
+        nextGachaProbeAt = os.clock() + 30
+    elseif outcome == "lack_beli" then
+        needNpcVisit = false
+        S.FruitRandomInfo = "thiếu Beli"
+        nextGachaProbeAt = os.clock() + 60
+    elseif outcome == "low_level" then
+        needNpcVisit = false
+        S.FruitRandomInfo = "cần Lv 50+"
+        nextGachaProbeAt = os.clock() + 60
+    elseif outcome == "cooldown" then
+        local waitS = math.max(60, tonumber(cdSec) or 600)
+        saveCooldownUntil(os.time() + waitS)
+        needNpcVisit = false
+        S.FruitRandomInfo = formatWaitSec(waitS)
+        nextGachaProbeAt = os.clock() + 20
+    elseif outcome == "timeout" then
+        S.FruitRandomInfo = "mạng trễ, thử lại..."
+        nextGachaProbeAt = os.clock() + 15
+    else
+        -- Server trả nil/false mà KHÔNG có thông báo hồi chiêu -> bị chặn khoảng cách, cần đứng cạnh NPC Zioles!
+        if Cfg.AutoVisitGachaNPC ~= false then
+            needNpcVisit = true
+            S.FruitRandomInfo = "sắp tới NPC Zioles..."
+            nextGachaProbeAt = os.clock() + 25
+        else
+            S.FruitRandomInfo = "cần đứng gần NPC Zioles"
+            nextGachaProbeAt = os.clock() + 45
+        end
     end
     refreshFruitDisplay()
 end
 
--- Vòng lặp nền: bắt sự kiện có trái mới -> cất trái ác quỷ từ xa + tự động random trái
+-- Bước 2 (chạy đồng bộ trên farmThread nên KHÔNG tranh chấp bay): qua cổng Mansion -> đứng cạnh NPC Zioles để random trái!
+local function visitNpcAndRollIfDue(callerStage)
+    if Cfg.AutoRandomFruit == false or Cfg.AutoVisitGachaNPC == false then return false end
+    if S.Destroyed or not S.Running or S.Hopping or visitingNpc or not lp.Team then return false end
+
+    local rem = remainingCooldownSec()
+    if rem > 0 then
+        needNpcVisit = false
+        S.FruitRandomInfo = formatWaitSec(rem)
+        refreshFruitDisplay()
+        return false
+    end
+
+    local beli, lv = readBeliAndLevel()
+    if (lv > 0 and lv < 50) or (beli > 0 and beli < 20000) then
+        probeRemoteGacha()
+        return false
+    end
+
+    -- Thử nhanh từ xa 1 lần đầu tiên nếu chưa thử
+    if not lastRemoteProbed then
+        probeRemoteGacha()
+        if not needNpcVisit then
+            return false
+        end
+    end
+    if not needNpcVisit then return false end
+
+    visitingNpc = true
+    local prevStage = S.Stage
+    local stageLabel = callerStage or "Random Trái (NPC Zioles)"
+
+    local okVisit, _ = pcall(function()
+        clearHoldPosition()
+        AimEngine:Clear()
+        cancelTween()
+
+        local _, targetCF = findGachaNpc()
+        targetCF = targetCF or getFallbackZiolesCF()
+        setLodAnchor(targetCF.Position)
+
+        local r = root()
+        -- Ở Sea 3: dùng cổng dịch chuyển hợp lệ của game vào thẳng Mansion (nhanh 0.2s, không bị anti-cheat giật)
+        if SEA3_PLACES[game.PlaceId] and r and (r.Position - targetCF.Position).Magnitude > 350 then
+            say(stageLabel, "Qua cổng Mansion tới NPC Zioles random trái...")
+            S.FruitRandomInfo = "đang tới NPC Zioles..."
+            refreshFruitDisplay()
+            pcall(function() CommF:InvokeServer("requestEntrance", MANSION_PORTAL_1) end)
+            task.wait(0.35)
+            r = root()
+            if r and (r.Position - targetCF.Position).Magnitude > 450 then
+                pcall(function() CommF:InvokeServer("requestEntrance", MANSION_PORTAL_2) end)
+                task.wait(0.3)
+            end
+        end
+
+        say(stageLabel, "Bay tới đứng cạnh NPC Zioles (Blox Fruit Gacha)...")
+        S.FruitRandomInfo = "đang tới NPC Zioles..."
+        refreshFruitDisplay()
+
+        local standCF = CFrame.new(targetCF.Position + Vector3.new(0, 2.5, 4.0))
+        travel(standCF)
+
+        -- Chờ tối đa 2s cho model NPC "Blox Fruit Gacha" stream vào Workspace.NPCs rồi áp sát <= 7 studs
+        local npcModel, liveCF = nil, nil
+        local streamEnd = os.clock() + 2.0
+        while S.Running and not S.Destroyed and not S.Hopping and os.clock() < streamEnd do
+            npcModel, liveCF = findGachaNpc()
+            if npcModel and liveCF then break end
+            task.wait(0.2)
+        end
+        if liveCF then
+            targetCF = liveCF
+            local rNow = root()
+            if rNow and (rNow.Position - liveCF.Position).Magnitude > 9 then
+                travel(CFrame.new(liveCF.Position + Vector3.new(0, 2.5, 3.8)))
+            end
+        end
+
+        local rCheck = root()
+        local distToNpc = rCheck and (rCheck.Position - targetCF.Position).Magnitude or 999
+        if distToNpc <= 22 and S.Running and not S.Destroyed and not S.Hopping then
+            say(stageLabel, "Đang mua Random Fruit trực tiếp từ NPC Zioles...")
+            local outcome, cdSec = executeGachaRollAttempt(npcModel)
+            if outcome == "unknown" then
+                task.wait(0.35)
+                outcome, cdSec = executeGachaRollAttempt(npcModel)
+            end
+
+            if outcome == "rolled" then
+                say(stageLabel, "Random trái thành công: " .. S.FruitRandomInfo)
+                task.wait(0.4)
+            elseif outcome == "lack_beli" then
+                needNpcVisit = false
+                S.FruitRandomInfo = "thiếu Beli"
+                nextGachaProbeAt = os.clock() + 90
+            elseif outcome == "cooldown" then
+                local waitS = math.max(120, tonumber(cdSec) or 900)
+                saveCooldownUntil(os.time() + waitS)
+                needNpcVisit = false
+                S.FruitRandomInfo = formatWaitSec(waitS)
+                nextGachaProbeAt = os.clock() + 30
+            else
+                -- Đã đứng sát NPC Zioles (<= 22 studs) và đủ Beli mà server vẫn từ chối -> chắc chắn tài khoản đang trong 2h hồi chiêu
+                saveCooldownUntil(os.time() + 600) -- lưu 10 phút để khi Hop Server không quay lại Mansion liên tục
+                needNpcVisit = false
+                S.FruitRandomInfo = "hồi chiêu (thử lại 10p)"
+                nextGachaProbeAt = os.clock() + 30
+            end
+        else
+            -- Chưa bay tới gần NPC (do đang chuyển trạng thái), giữ cờ để thử lại ở nhịp sau
+            S.FruitRandomInfo = "chưa tới gần NPC Zioles"
+            nextGachaProbeAt = os.clock() + 20
+        end
+    end)
+
+    clearLodAnchor()
+    clearHoldPosition()
+    visitingNpc = false
+    if prevStage and prevStage ~= "" then S.Stage = prevStage end
+    refreshFruitDisplay()
+    return okVisit
+end
+
+-- Vòng lặp nền: bắt sự kiện có trái mới -> cất trái ác quỷ từ xa + cập nhật đồng hồ / thăm dò gacha
 local fruitWorker = task.spawn(function()
     while not S.Destroyed do
         if S.Running and lp.Team then
@@ -2760,8 +3339,8 @@ local fruitWorker = task.spawn(function()
                 pcall(storeAllFruits)
                 nextStoreAt = os.clock() + 1.8
             end
-            if Cfg.AutoRandomFruit ~= false and not S.Hopping and now >= nextGachaAt then
-                pcall(tryRandomFruit)
+            if Cfg.AutoRandomFruit ~= false and not S.Hopping and not visitingNpc and now >= nextGachaProbeAt then
+                pcall(probeRemoteGacha)
             end
         end
         task.wait(0.8)
@@ -2769,10 +3348,19 @@ local fruitWorker = task.spawn(function()
 end)
 
 return {
+    IsNpcVisitDue = function()
+        return Cfg.AutoRandomFruit ~= false
+            and Cfg.AutoVisitGachaNPC ~= false
+            and needNpcVisit == true
+            and not visitingNpc
+            and remainingCooldownSec() <= 0
+    end,
+    VisitNpcIfDue = visitNpcAndRollIfDue,
     Stop = function()
         if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
         if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
         if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
+        if commEConn then pcall(function() commEConn:Disconnect() end); commEConn = nil end
     end,
 }
 end)()
@@ -2781,6 +3369,8 @@ end)()
 local function runPipeline()
     if not ensureTeamAndReady() then return end
     if not ensureSea3() then return end
+
+    if FruitAuto then FruitAuto.VisitNpcIfDue("Random Trái (NPC Zioles)") end
 
     stageGodhuman()
 
@@ -2808,6 +3398,10 @@ local function runPipeline()
         cancelTween()
         stageRebalanceStats("Hoàn tất cân bằng chỉ số")
         say("Hoàn thành!", "Đã mở đủ all chiêu Buddy Sword & Venom Bow + chia đều 4 chỉ số!")
+        while S.Running and not S.Destroyed and not S.Hopping do
+            if FruitAuto then FruitAuto.VisitNpcIfDue("AFK Random Trái (NPC Zioles)") end
+            task.wait(8)
+        end
     end
 end
 
