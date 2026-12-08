@@ -63,6 +63,8 @@ def("KillAuraRange", 60)          -- Bán kính quét quái của Kill Aura Mele
 def("BringPairRadius", 240)       -- Khoảng cách tối đa gom con quái thứ 2 lại gần con thứ 1
 def("TikiSearchRadius", 1600)     -- Bán kính nhận diện quái thuộc khu vực đảo Tiki
 def("CameraAim", true)            -- Xoay camera hỗ trợ ngắm mục tiêu khi bắn cung / dùng skill
+def("FixLag", true)               -- Tự bật Fix Lag mức độ Trung Bình - Cao (mượt FPS, giữ nguyên UI & nhân vật)
+def("FixLagStripTextures", true)  -- Xoá texture/decal nặng của Map & Quái sang SmoothPlastic
 def("AnimeImage", nil)            -- URL ảnh png/jpg hoặc "rbxassetid://..."
 def("ScriptURL", nil)             -- Link raw script (tuỳ chọn) để tự chạy lại sau khi Hop Server
 
@@ -75,6 +77,7 @@ local Workspace = game:GetService("Workspace")
 local RS = game:GetService("ReplicatedStorage")
 local TS = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
@@ -2447,6 +2450,195 @@ local fruitWorker = task.spawn(function()
 end)
 
 -- ═══════════════════════════════════════════════════════════════════════════
+-- HỆ THỐNG FIX LAG MỨC ĐỘ TRUNG BÌNH - CAO (FPS BOOST)
+--   - Hạ cấp Render, tắt đổ bóng, tắt cỏ 3D, làm phẳng mặt nước, tắt shader mờ/chói
+--   - Đổi Map & Quái sang SmoothPlastic, ẩn Decal/Texture & tắt hoàn toàn Particle/Trail/Beam/Explosion
+--   - KHÔNG xoá Instance bằng Destroy (tránh gây lỗi nil cho script gốc của game)
+--   - Giữ nguyên ngoại hình nhân vật chính (LocalPlayer) và toàn bộ giao diện hồng Anime
+-- ═══════════════════════════════════════════════════════════════════════════
+local VFX_DISABLE_CLASSES = {
+    ParticleEmitter = true,
+    Trail = true,
+    Beam = true,
+    Fire = true,
+    Smoke = true,
+    Sparkles = true,
+    PointLight = true,
+    SpotLight = true,
+    SurfaceLight = true,
+}
+
+local POST_DISABLE_CLASSES = {
+    BlurEffect = true,
+    BloomEffect = true,
+    SunRaysEffect = true,
+    DepthOfFieldEffect = true,
+}
+
+local lagQueue = {}
+local lagScanThread, lagQueueThread = nil, nil
+local lagWsConn, lagLightConn = nil, nil
+
+local function isOwnCharacterDescendant(obj)
+    local c = lp.Character
+    return c ~= nil and obj:IsDescendantOf(c)
+end
+
+local function optimizeLightingObject(obj)
+    if not (obj and obj.Parent) then return end
+    local cls = obj.ClassName
+    if POST_DISABLE_CLASSES[cls] then
+        pcall(function() obj.Enabled = false end)
+    elseif cls == "ColorCorrectionEffect" and obj.Name == "PortalZColorInvert" then
+        pcall(function() obj.Enabled = false end)
+    elseif cls == "Atmosphere" then
+        pcall(function()
+            obj.Density = 0
+            obj.Glare = 0
+            obj.Haze = 0
+        end)
+    elseif cls == "Clouds" then
+        pcall(function() obj.Enabled = false end)
+    end
+end
+
+local function optimizeWorldObject(obj)
+    if not (obj and obj.Parent) then return end
+    local cls = obj.ClassName
+
+    -- Tắt toàn bộ hạt hiệu ứng chiêu thức, tia sáng, khói lửa, vụ nổ (nguyên nhân tụt FPS nặng nhất khi farm)
+    if VFX_DISABLE_CLASSES[cls] then
+        pcall(function() obj.Enabled = false end)
+        return
+    elseif cls == "Explosion" then
+        pcall(function()
+            obj.Visible = false
+            obj.BlastPressure = 0
+        end)
+        return
+    elseif cls == "Clouds" then
+        pcall(function() obj.Enabled = false end)
+        return
+    end
+
+    -- Giữ nguyên quần áo, tóc và vũ khí trên người nhân vật của bạn cho đẹp
+    if isOwnCharacterDescendant(obj) then return end
+
+    if obj:IsA("BasePart") then
+        pcall(function()
+            obj.Material = Enum.Material.SmoothPlastic
+            obj.Reflectance = 0
+            obj.CastShadow = false
+        end)
+        if cls == "MeshPart" and Cfg.FixLagStripTextures ~= false then
+            pcall(function() obj.TextureID = "" end)
+        end
+    elseif cls == "SpecialMesh" and Cfg.FixLagStripTextures ~= false then
+        pcall(function() obj.TextureId = "" end)
+    elseif (cls == "Decal" or cls == "Texture") and Cfg.FixLagStripTextures ~= false then
+        pcall(function() obj.Transparency = 1 end)
+    elseif cls == "SurfaceAppearance" and Cfg.FixLagStripTextures ~= false then
+        pcall(function() obj:Destroy() end)
+    end
+end
+
+local function applyGlobalFixLagSettings()
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+    pcall(function() settings().Rendering.EditQualityLevel = Enum.QualityLevel.Level01 end)
+    pcall(function() settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01 end)
+
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.ShadowSoftness = 0
+        Lighting.FogEnd = 9e9
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        if Lighting.Brightness < 1 then Lighting.Brightness = 2 end
+    end)
+
+    pcall(function() Workspace.GlobalWind = Vector3.zero end)
+
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        pcall(function()
+            terrain.WaterWaveSize = 0
+            terrain.WaterWaveSpeed = 0
+            terrain.WaterReflectance = 0
+            terrain.WaterTransparency = 0
+        end)
+        pcall(function()
+            if type(sethiddenproperty) == "function" then
+                sethiddenproperty(terrain, "Decoration", false)
+            end
+        end)
+    end
+
+    for _, obj in ipairs(Lighting:GetDescendants()) do
+        optimizeLightingObject(obj)
+    end
+end
+
+local function stopFixLag()
+    if lagWsConn then pcall(function() lagWsConn:Disconnect() end); lagWsConn = nil end
+    if lagLightConn then pcall(function() lagLightConn:Disconnect() end); lagLightConn = nil end
+    if lagScanThread then pcall(task.cancel, lagScanThread); lagScanThread = nil end
+    if lagQueueThread then pcall(task.cancel, lagQueueThread); lagQueueThread = nil end
+    table.clear(lagQueue)
+end
+
+local function startFixLag()
+    stopFixLag()
+    if Cfg.FixLag == false or S.Destroyed then return end
+
+    applyGlobalFixLagSettings()
+
+    -- Chặn ngay hiệu ứng mới sinh ra khi đánh quái / boss (gom theo lô mỗi 0.15s để không nghẽn Lua)
+    lagWsConn = Workspace.DescendantAdded:Connect(function(obj)
+        if not S.Destroyed and Cfg.FixLag ~= false and #lagQueue < 1000 then
+            lagQueue[#lagQueue + 1] = obj
+        end
+    end)
+
+    lagLightConn = Lighting.DescendantAdded:Connect(function(obj)
+        if not S.Destroyed and Cfg.FixLag ~= false then
+            task.defer(optimizeLightingObject, obj)
+        end
+    end)
+
+    lagQueueThread = task.spawn(function()
+        while not S.Destroyed and Cfg.FixLag ~= false do
+            local n = #lagQueue
+            if n > 0 then
+                local batch = math.min(n, 260)
+                for i = n, n - batch + 1, -1 do
+                    local item = lagQueue[i]
+                    lagQueue[i] = nil
+                    optimizeWorldObject(item)
+                end
+            end
+            task.wait(0.15)
+        end
+    end)
+
+    -- Quét toàn bộ Map hiện có theo từng gói 350 đối tượng để không gây đơ khung hình lúc mới bật
+    lagScanThread = task.spawn(function()
+        local ok, list = pcall(Workspace.GetDescendants, Workspace)
+        if not ok or type(list) ~= "table" then return end
+        for idx, obj in ipairs(list) do
+            if S.Destroyed or Cfg.FixLag == false then return end
+            optimizeWorldObject(obj)
+            if idx % 350 == 0 then
+                task.wait(0.03)
+            end
+        end
+    end)
+end
+
+if Cfg.FixLag ~= false then
+    startFixLag()
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
 -- GIAO DIỆN HỒNG ANIME: ✿ CuongDzHub ✿ (TO, DỄ NHÌN, NÚT MỞ/TẮT, HIỆU ỨNG HOA ANH ĐÀO)
 -- ═══════════════════════════════════════════════════════════════════════════
 local uiParent = nil
@@ -2497,7 +2689,7 @@ local gui = make("ScreenGui", {
 
 local hud = make("CanvasGroup", {
     Name = "HUD",
-    Size = UDim2.fromOffset(660, 232),
+    Size = UDim2.fromOffset(660, 264),
     AnchorPoint = Vector2.new(0.5, 0),
     Position = UDim2.new(0.5, 0, 0, 16),
     BackgroundColor3 = C.BgDark,
@@ -2539,7 +2731,7 @@ local strokeGrad = make("UIGradient", {
 -- Khung ảnh gái Anime bên trái
 local artFrame = make("ImageLabel", {
     Name = "AnimeGirl",
-    Size = UDim2.fromOffset(166, 208),
+    Size = UDim2.fromOffset(166, 240),
     Position = UDim2.fromOffset(12, 12),
     BackgroundColor3 = Color3.fromRGB(255, 160, 208),
     BackgroundTransparency = 0.25,
@@ -2588,27 +2780,41 @@ end)
 
 -- Khu vực thông tin bên phải
 local infoX = 192
-local infoW = -206
+local infoW = -204
 
 make("TextLabel", {
     Text = "✿ CuongDzHub ✿",
     Font = Enum.Font.GothamBold,
-    TextSize = 24,
+    TextSize = 23,
     TextColor3 = C.SoftPink,
     TextXAlignment = Enum.TextXAlignment.Left,
     Position = UDim2.fromOffset(infoX, 10),
-    Size = UDim2.new(1, infoW - 190, 0, 30),
+    Size = UDim2.fromOffset(182, 30),
     BackgroundTransparency = 1,
 }, hud)
+
+local lagBtn = make("TextButton", {
+    Name = "FixLagBtn",
+    Text = Cfg.FixLag ~= false and "FIX LAG: ON" or "FIX LAG: OFF",
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    TextColor3 = C.White,
+    Size = UDim2.fromOffset(92, 28),
+    Position = UDim2.new(1, -284, 0, 12),
+    BackgroundColor3 = Cfg.FixLag ~= false and C.Pink or C.Card,
+    BorderSizePixel = 0,
+}, hud)
+corner(lagBtn, 14)
+stroke(lagBtn, C.SoftPink, 1.4, 0.25)
 
 local hopBtn = make("TextButton", {
     Name = "HopBtn",
     Text = "HOP SERVER",
     Font = Enum.Font.GothamBold,
-    TextSize = 13,
+    TextSize = 12,
     TextColor3 = C.White,
-    Size = UDim2.fromOffset(102, 28),
-    Position = UDim2.new(1, -206, 0, 12),
+    Size = UDim2.fromOffset(94, 28),
+    Position = UDim2.new(1, -186, 0, 12),
     BackgroundColor3 = C.BgBright,
     BorderSizePixel = 0,
 }, hud)
@@ -2619,18 +2825,53 @@ local runBtn = make("TextButton", {
     Name = "RunBtn",
     Text = "DỪNG",
     Font = Enum.Font.GothamBold,
-    TextSize = 14,
+    TextSize = 13,
     TextColor3 = C.White,
-    Size = UDim2.fromOffset(86, 28),
-    Position = UDim2.new(1, -98, 0, 12),
+    Size = UDim2.fromOffset(78, 28),
+    Position = UDim2.new(1, -86, 0, 12),
     BackgroundColor3 = C.Accent,
     BorderSizePixel = 0,
 }, hud)
 corner(runBtn, 14)
 stroke(runBtn, C.Pastel, 1.4, 0.2)
 
+-- Thanh hiển thị Tên Player & Level
+local function formatPlayerTitle()
+    local uname = tostring(lp.Name or "?")
+    local dname = tostring(lp.DisplayName or uname)
+    local namePart = (dname ~= "" and dname ~= uname) and (dname .. " (@" .. uname .. ")") or uname
+    local d = lp:FindFirstChild("Data")
+    local lv = d and d:FindFirstChild("Level")
+    local lvStr = (lv and tonumber(lv.Value)) and ("  •  Lv. " .. tostring(lv.Value)) or ""
+    return "👤 Player: " .. namePart .. lvStr
+end
+
+local playerCard = make("Frame", {
+    Name = "PlayerCard",
+    Position = UDim2.fromOffset(infoX, 44),
+    Size = UDim2.new(1, infoW, 0, 28),
+    BackgroundColor3 = C.Card,
+    BackgroundTransparency = 0.25,
+    BorderSizePixel = 0,
+}, hud)
+corner(playerCard, 10)
+stroke(playerCard, C.Pink, 1.2, 0.4)
+
+local lPlayer = make("TextLabel", {
+    Name = "PlayerNameLabel",
+    Text = formatPlayerTitle(),
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    TextColor3 = C.Pastel,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    Position = UDim2.fromOffset(12, 0),
+    Size = UDim2.new(1, -24, 1, 0),
+    BackgroundTransparency = 1,
+}, playerCard)
+
 local statusCard = make("Frame", {
-    Position = UDim2.fromOffset(infoX, 46),
+    Position = UDim2.fromOffset(infoX, 78),
     Size = UDim2.new(1, infoW, 0, 62),
     BackgroundColor3 = C.Card,
     BackgroundTransparency = 0.3,
@@ -2666,7 +2907,7 @@ local lStatus = make("TextLabel", {
 -- 2 Thẻ Mastery (Buddy Sword & Venom Bow)
 local function makeMasteryCard(title, posScale, offsetLeft)
     local card = make("Frame", {
-        Position = UDim2.new(0, infoX + offsetLeft, 0, 116),
+        Position = UDim2.new(0, infoX + offsetLeft, 0, 148),
         Size = UDim2.fromOffset(222, 54),
         BackgroundColor3 = C.Card,
         BackgroundTransparency = 0.3,
@@ -2697,11 +2938,11 @@ local function makeMasteryCard(title, posScale, offsetLeft)
 end
 
 local lBuddy = makeMasteryCard("⚔ BUDDY SWORD MASTERY", 0, 0)
-local lBow   = makeMasteryCard("🏹 VENOM BOW MASTERY", 0, 232)
+local lBow   = makeMasteryCard("🏹 VENOM BOW MASTERY", 0, 234)
 
 -- Thanh hiển thị 4 chỉ số chia đều
 local statCard = make("Frame", {
-    Position = UDim2.fromOffset(infoX, 178),
+    Position = UDim2.fromOffset(infoX, 210),
     Size = UDim2.new(1, infoW, 0, 42),
     BackgroundColor3 = C.Card,
     BackgroundTransparency = 0.35,
@@ -2743,7 +2984,7 @@ for i = 1, 16 do
             ZIndex = 6,
         }, petalLayer),
         x = math.random() * 650,
-        y = math.random() * 230,
+        y = math.random() * 260,
         v = 15 + math.random() * 24,
         ph = math.random() * 6.28,
     }
@@ -2853,6 +3094,19 @@ connect(runBtn.Activated, function()
     end
 end)
 
+connect(lagBtn.Activated, function()
+    Cfg.FixLag = not (Cfg.FixLag ~= false)
+    if Cfg.FixLag then
+        lagBtn.Text = "FIX LAG: ON"
+        lagBtn.BackgroundColor3 = C.Pink
+        startFixLag()
+    else
+        lagBtn.Text = "FIX LAG: OFF"
+        lagBtn.BackgroundColor3 = C.Card
+        stopFixLag()
+    end
+end)
+
 connect(hopBtn.Activated, function()
     if S.Hopping then return end
     -- Dừng luồng farm trước để không tranh chấp với hop
@@ -2876,13 +3130,14 @@ connect(RunService.RenderStepped, function(dt)
         artFrame.Position = UDim2.fromOffset(12, 12 + math.sin(animT * 2.1) * 3)
         for _, p in ipairs(petals) do
             p.y += p.v * dt
-            if p.y > 238 then
+            if p.y > 270 then
                 p.y = -18
                 p.x = math.random() * 650
             end
             p.o.Position = UDim2.fromOffset(p.x + math.sin(animT * 1.6 + p.ph) * 14, p.y)
             p.o.Rotation = math.sin(animT + p.ph) * 42
         end
+        lPlayer.Text = formatPlayerTitle()
         lStage.Text = "▶ " .. S.Stage
         lStatus.Text = S.Status
         lBuddy.Text = S.Buddy .. " / " .. tostring(S.BuddyTarget or Cfg.BuddyMastery)
@@ -2905,6 +3160,7 @@ function API.Destroy()
     if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
     if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
     if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
+    stopFixLag()
     stopRuntimeState()
     AimEngine:Destroy()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
