@@ -1385,6 +1385,7 @@ end
 -- Luồng: lên trời -> quét __ServerBrowser (song song) -> teleport 1 server -> chờ xác nhận
 --        -> chỉ thử lại khi THẬT SỰ thất bại (không spam teleport) -> tự chạy lại script ở server mới
 -- ═══════════════════════════════════════════════════════════════════════════
+local hopServer = (function()
 local hopScope = tostring(lp.UserId) .. "_" .. tostring(game.PlaceId)
 local hopFile = "CuongDzHub_HopHistory_" .. hopScope .. ".json"
 local visitedJobs = {}
@@ -1511,13 +1512,13 @@ local function queueAutoResume()
     local code
     if type(Cfg.ScriptURL) == "string" and Cfg.ScriptURL:match("^https?://") then
         code = string.format(
-            "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);loadstring(game:HttpGet(%q))()",
+            "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);local fn,err=loadstring(game:HttpGet(%q));if fn then fn() else warn('[CuongDzHub Resume]',err) end",
             head, guard, cfgJson, Cfg.ScriptURL)
     else
         local file = findOwnScriptFile()
         if file then
             code = string.format(
-                "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);local s=readfile(%q);if s and s~='' then loadstring(s)() end",
+                "%s%sgetgenv().CuongConfig=game:GetService('HttpService'):JSONDecode(%q);local s=readfile(%q);if s and s~='' then local fn,err=loadstring(s);if fn then fn() else warn('[CuongDzHub Resume]',err) end end",
                 head, guard, cfgJson, file)
         end
     end
@@ -1744,6 +1745,8 @@ local function hopServer(reason)
     end
     S.Hopping = false
 end
+return hopServer
+end)()
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- CÁC GIAI ĐOẠN FARM CHÍNH (1 -> 5)
@@ -1863,6 +1866,7 @@ end
 --   Hỗ trợ: Đảo Kem (Ice Cream), Đảo Hydra, Đảo Tiki
 --   Giúp khi chết hoặc sau khi Hop Server sẽ hồi sinh ngay tại đảo đang đánh!
 -- ═══════════════════════════════════════════════════════════════════════════
+local ensureIslandSpawnPoint = (function()
 local SPAWN_ZONES = {
     IceCream = {
         Label    = "Đảo Kem (Ice Cream)",
@@ -2000,6 +2004,8 @@ local function ensureIslandSpawnPoint(zoneKey, stageTitle)
         end
     end
 end
+return ensureIslandSpawnPoint
+end)()
 
 -- Giai đoạn 2 & 3: Săn Boss lấy vật phẩm + Set Spawn tại đảo + Hop Server nếu boss không có hoặc đánh xong không rớt
 local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames, spawnZoneKey)
@@ -2319,6 +2325,7 @@ end
 -- ═══════════════════════════════════════════════════════════════════════════
 -- RESET & CHIA ĐỀU CHỈ SỐ (MELEE / DEFENSE / SWORD / GUN) NGAY KHI ĐỦ BUDDY + VENOM
 -- ═══════════════════════════════════════════════════════════════════════════
+local stageRebalanceStats = (function()
 local FREE_RESET_CODES = {
     "KITT_RESET",
     "Sub2UncleKizaru",
@@ -2506,6 +2513,8 @@ local function stageRebalanceStats(stageTitle)
         say(stageTitle, "Hoàn tất: " .. S.StatsText)
     end
 end
+return stageRebalanceStats
+end)()
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- AUTO RANDOM FRUIT (COUSIN / ZIOLES) + STORE FRUITS TỪ XA CHUẨN BLOX FRUITS
@@ -2514,6 +2523,7 @@ end
 --   - Gọi đủ 2 bước Gacha ("Cousin","Check" -> "Cousin","Buy") có chống treo timeout
 --   - Tự bắt sự kiện ChildAdded để cất trái ngay lập tức khi vừa random ra hoặc nhặt được
 -- ═══════════════════════════════════════════════════════════════════════════
+local FruitAuto = (function()
 local FRUIT_ALIASES = {
     buddha     = { "Human-Human: Buddha", "Buddha-Buddha" },
     humanbuddha= { "Human-Human: Buddha", "Buddha-Buddha" },
@@ -2736,6 +2746,33 @@ local function tryRandomFruit()
     refreshFruitDisplay()
 end
 
+-- Vòng lặp nền: bắt sự kiện có trái mới -> cất trái ác quỷ từ xa + tự động random trái
+local fruitWorker = task.spawn(function()
+    while not S.Destroyed do
+        if S.Running and lp.Team then
+            pcall(bindFruitWatchers)
+            local now = os.clock()
+            if Cfg.AutoStoreFruit ~= false and (now >= nextStoreAt or hasUnstoredPhysicalFruit()) then
+                pcall(storeAllFruits)
+                nextStoreAt = os.clock() + 1.8
+            end
+            if Cfg.AutoRandomFruit ~= false and not S.Hopping and now >= nextGachaAt then
+                pcall(tryRandomFruit)
+            end
+        end
+        task.wait(0.8)
+    end
+end)
+
+return {
+    Stop = function()
+        if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
+        if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
+        if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
+    end,
+}
+end)()
+
 -- Luồng chạy tổng hợp (1 -> 6)
 local function runPipeline()
     if not ensureTeamAndReady() then return end
@@ -2781,24 +2818,6 @@ local statsWorker = task.spawn(function()
     end
 end)
 
--- Vòng lặp nền: bắt sự kiện có trái mới -> cất trái ác quỷ từ xa + tự động random trái
-local fruitWorker = task.spawn(function()
-    while not S.Destroyed do
-        if S.Running and lp.Team then
-            pcall(bindFruitWatchers)
-            local now = os.clock()
-            if Cfg.AutoStoreFruit ~= false and (now >= nextStoreAt or hasUnstoredPhysicalFruit()) then
-                pcall(storeAllFruits)
-                nextStoreAt = os.clock() + 1.8
-            end
-            if Cfg.AutoRandomFruit ~= false and not S.Hopping and now >= nextGachaAt then
-                pcall(tryRandomFruit)
-            end
-        end
-        task.wait(0.8)
-    end
-end)
-
 -- ═══════════════════════════════════════════════════════════════════════════
 -- HỆ THỐNG FIX LAG MỨC ĐỘ TRUNG BÌNH - CAO (FPS BOOST)
 --   - Hạ cấp Render, tắt đổ bóng, tắt cỏ 3D, làm phẳng mặt nước, tắt shader mờ/chói
@@ -2806,6 +2825,7 @@ end)
 --   - KHÔNG xoá Instance bằng Destroy (tránh gây lỗi nil cho script gốc của game)
 --   - Giữ nguyên ngoại hình nhân vật chính (LocalPlayer) và toàn bộ giao diện hồng Anime
 -- ═══════════════════════════════════════════════════════════════════════════
+local FixLag = (function()
 local VFX_DISABLE_CLASSES = {
     ParticleEmitter = true,
     Trail = true,
@@ -2988,9 +3008,16 @@ if Cfg.FixLag ~= false then
     startFixLag()
 end
 
+return {
+    Start = startFixLag,
+    Stop = stopFixLag,
+}
+end)()
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- GIAO DIỆN HỒNG ANIME: ✿ CuongDzHub ✿ (TO, DỄ NHÌN, NÚT MỞ/TẮT, HIỆU ỨNG HOA ANH ĐÀO)
 -- ═══════════════════════════════════════════════════════════════════════════
+return (function()
 local uiParent = nil
 if type(gethui) == "function" then
     local ok, res = pcall(gethui)
@@ -3450,11 +3477,11 @@ connect(lagBtn.Activated, function()
     if Cfg.FixLag then
         lagBtn.Text = "FIX LAG: ON"
         lagBtn.BackgroundColor3 = C.Pink
-        startFixLag()
+        FixLag.Start()
     else
         lagBtn.Text = "FIX LAG: OFF"
         lagBtn.BackgroundColor3 = C.Card
-        stopFixLag()
+        FixLag.Stop()
     end
 end)
 
@@ -3508,10 +3535,8 @@ function API.Destroy()
     S.Hopping = false
     if farmThread then pcall(task.cancel, farmThread); farmThread = nil end
     if statsWorker then pcall(task.cancel, statsWorker); statsWorker = nil end
-    if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
-    if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
-    if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
-    stopFixLag()
+    FruitAuto.Stop()
+    FixLag.Stop()
     stopRuntimeState()
     AimEngine:Destroy()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
@@ -3526,3 +3551,4 @@ _G.CuongDzHubInstance = API
 
 startFarm()
 return API
+end)()
