@@ -42,6 +42,8 @@ def("TweenSpeed", 220)            -- Tốc độ bay chuẩn 220 (KHÔNG bị an
 def("AllSkillsOnly", true)        -- Tự động lấy đúng mốc Mastery mở khoá toàn bộ chiêu của vũ khí
 def("BuddyMastery", 300)          -- Buddy Sword mở đủ all chiêu (Z=150, X=300)
 def("BowMastery", 250)            -- Venom Bow mở đủ all chiêu (tự dò chuẩn từ MovesetModules nếu khác)
+def("BossUseSkills", false)       -- Mặc định FALSE: đánh Boss chỉ dùng đòn đánh thường (M1), không tung chiêu
+def("BossSkillKeys", {"Z", "X", "C"}) -- Chỉ dùng nếu tự bật BossUseSkills = true
 def("BuddyUseSkills", false)      -- Mặc định TẮT để skill Z không lao nhân vật xuống giữa đám quái
 def("BuddySkillKeys", {"Z"})      -- Chỉ dùng nếu tự bật BuddyUseSkills = true
 def("BowUseSkills", false)        -- Mặc định FALSE: Venom Bow chỉ dùng đòn đánh thường
@@ -2068,7 +2070,9 @@ local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames, spaw
                 positionNearTarget(bRoot.Position, Cfg.HoverBoss, Cfg.HorizBoss)
                 if weapon then
                     performMeleeKillAura(weapon, { boss }, true)
-                    tryCastAimedSkills(weapon, bRoot, { "Z", "X", "C" })
+                    if Cfg.BossUseSkills == true then
+                        tryCastAimedSkills(weapon, bRoot, Cfg.BossSkillKeys)
+                    end
                 end
                 task.wait(0.1)
                 if not isValidMob(boss) then
