@@ -19,11 +19,19 @@ local function def(k, v)
     if Cfg[k] == nil then Cfg[k] = v end
 end
 
+-- Tự nâng cấp mốc 600 cũ của phiên chạy trước sang mốc mở đủ toàn bộ chiêu
+if Cfg._MasteryModeV2 ~= true then
+    if Cfg.BuddyMastery == 600 then Cfg.BuddyMastery = nil end
+    if Cfg.BowMastery == 600 then Cfg.BowMastery = nil end
+    Cfg._MasteryModeV2 = true
+end
+
 def("SelectTeam", "Pirates")      -- "Pirates" hoặc "Marines"
 def("AutoTravelSea3", true)       -- Tự chuyển sang Sea 3 nếu đang ở Sea 1/2
 def("TweenSpeed", 260)            -- Tốc độ bay an toàn, mượt
-def("BuddyMastery", 600)          -- Mốc mastery cần đạt cho Buddy Sword
-def("BowMastery", 600)            -- Mốc mastery cần đạt cho Venom Bow
+def("AllSkillsOnly", true)        -- Tự động lấy đúng mốc Mastery mở khoá toàn bộ chiêu của vũ khí
+def("BuddyMastery", 300)          -- Buddy Sword mở đủ all chiêu (Z=150, X=300)
+def("BowMastery", 250)            -- Venom Bow mở đủ all chiêu (tự dò chuẩn từ MovesetModules nếu khác)
 def("BuddyUseSkills", false)      -- Mặc định TẮT để skill Z không lao nhân vật xuống giữa đám quái
 def("BuddySkillKeys", {"Z"})      -- Chỉ dùng nếu tự bật BuddyUseSkills = true
 def("BowUseSkills", false)        -- Mặc định FALSE: Venom Bow chỉ dùng đòn đánh thường
@@ -126,9 +134,12 @@ local S = {
     Status = "Đang chuẩn bị...",
     Buddy = "0",
     Bow = "0",
+    BuddyTarget = 300,
+    BowTarget = 250,
     StatsText = "Melee: ? | Defense: ? | Sword: ? | Gun: ?",
-    FruitText = "🍎 Trái: chưa cất | Random: chờ",
+    FruitText = "🍎 Trái: sẵn sàng | Random: chờ",
     FruitStored = 0,
+    FruitRolled = 0,
     FruitRandomInfo = "chờ",
     RefundTried = false,
     Rebalancing = false,
@@ -1748,8 +1759,64 @@ local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames)
     end
 end
 
--- Giai đoạn 4 & 5: Farm Mastery tại đảo Tiki (Gom 2 quái 1 lần + Kill Aura Melee hoặc Aim Cung M1)
-local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
+-- Tự động đọc mốc Mastery cao nhất để mở FULL CHIÊU trực tiếp từ dữ liệu vũ khí trong game
+local detectedSkillCap = {}
+local function getAllSkillsMasteryCap(toolName, fallbackCap)
+    if Cfg.AllSkillsOnly == false then
+        return fallbackCap
+    end
+    if detectedSkillCap[toolName] then
+        return detectedSkillCap[toolName]
+    end
+    local pg = lp:FindFirstChildOfClass("PlayerGui")
+    -- Nguồn 1: PlayerGui.MovesetModules[toolName].LegacyDataAggregate.Lvl
+    local movesets = pg and pg:FindFirstChild("MovesetModules")
+    local folder = movesets and movesets:FindFirstChild(toolName)
+    local agg = folder and folder:FindFirstChild("LegacyDataAggregate")
+    if agg and agg:IsA("ModuleScript") then
+        local ok, data = pcall(require, agg)
+        if ok and type(data) == "table" and type(data.Lvl) == "table" then
+            local maxReq = 0
+            for _, k in ipairs({ "Z", "X", "C", "V", "F" }) do
+                local req = tonumber(data.Lvl[k])
+                if req and req > maxReq and req <= 600 then
+                    maxReq = req
+                end
+            end
+            if maxReq > 0 then
+                detectedSkillCap[toolName] = maxReq
+                return maxReq
+            end
+        end
+    end
+    -- Nguồn 2: Đọc chữ "Mas. Lvl XXX" trên khung PlayerGui.Main.Skills[toolName] nếu đang cầm
+    local mainGui = pg and pg:FindFirstChild("Main")
+    local skillsGui = mainGui and mainGui:FindFirstChild("Skills")
+    local frame = skillsGui and skillsGui:FindFirstChild(toolName)
+    if frame then
+        local maxUiReq = 0
+        for _, slot in ipairs(frame:GetChildren()) do
+            if slot:IsA("GuiObject") and #slot.Name == 1 then
+                for _, d in ipairs(slot:GetDescendants()) do
+                    if d:IsA("TextLabel") then
+                        local num = tonumber(tostring(d.Text):match("(%d+)"))
+                        if num and num >= 50 and num <= 600 and num > maxUiReq then
+                            maxUiReq = num
+                        end
+                    end
+                end
+            end
+        end
+        if maxUiReq > 0 then
+            detectedSkillCap[toolName] = math.max(fallbackCap, maxUiReq)
+            return detectedSkillCap[toolName]
+        end
+    end
+    return fallbackCap
+end
+
+-- Giai đoạn 5 & 6: Farm Mastery đủ mở ALL CHIÊU tại đảo Tiki (Gom 2 quái 1 lần + Kill Aura trên cao hoặc Aim Cung M1)
+local function stageFarmMastery(stageTitle, toolCandidates, fallbackMastery, mode)
     local toolName = nil
     for _, cand in ipairs(toolCandidates) do
         if hasItem(cand, true) then
@@ -1759,14 +1826,21 @@ local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
     end
     toolName = toolName or toolCandidates[1]
 
+    local function currentTargetCap()
+        local cap = getAllSkillsMasteryCap(toolName, fallbackMastery)
+        if mode == "melee" then S.BuddyTarget = cap else S.BowTarget = cap end
+        return cap
+    end
+
     updateMasteryDisplay()
+    local targetMastery = currentTargetCap()
     if getMastery(toolName) >= targetMastery then
-        say(stageTitle, toolName .. " đã đủ " .. targetMastery .. " Mastery!")
+        say(stageTitle, string.format("%s đã đủ Mastery mở full chiêu (%d/%d)!", toolName, getMastery(toolName), targetMastery))
         return
     end
 
     local patrolIdx = 1
-    while S.Running and not S.Destroyed and getMastery(toolName) < targetMastery do
+    while S.Running and not S.Destroyed and getMastery(toolName) < currentTargetCap() do
         ensureTeamAndReady()
         distributeStatsEvenly()
         maintainBuffs(true)
@@ -1809,7 +1883,7 @@ local function stageFarmMastery(stageTitle, toolCandidates, targetMastery, mode)
             local lastDmgAt = os.clock()
             local useSafeLower = false
 
-            while S.Running and not S.Destroyed and alive() and isValidMob(a) and getMastery(toolName) < targetMastery do
+            while S.Running and not S.Destroyed and alive() and isValidMob(a) and getMastery(toolName) < currentTargetCap() do
                 if checkLowHpRetreat(stageTitle, anchorPos) then
                     lastDmgAt = os.clock()
                     continue
@@ -2081,54 +2155,232 @@ local function stageRebalanceStats(stageTitle)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- AUTO RANDOM + CẤT TRÁI ÁC QUỶ TỪ XA (chạy nền, không cần đứng gần NPC)
+-- AUTO RANDOM FRUIT (COUSIN / ZIOLES) + STORE FRUITS TỪ XA CHUẨN BLOX FRUITS
+--   - Phân biệt chuẩn Trái vật lý trong balo vs Trái đã ăn trên người (ToolTip == "Blox Fruit")
+--   - Đổi tên hiển thị ("Flame Fruit", "Buddha Fruit"...) sang đúng mã kho ("Flame-Flame", "Human-Human: Buddha"...)
+--   - Gọi đủ 2 bước Gacha ("Cousin","Check" -> "Cousin","Buy") có chống treo timeout
+--   - Tự bắt sự kiện ChildAdded để cất trái ngay lập tức khi vừa random ra hoặc nhặt được
 -- ═══════════════════════════════════════════════════════════════════════════
-local function isFruitTool(t)
-    if not (t and t:IsA("Tool")) then return false end
-    local tip = tostring(t.ToolTip or "")
-    local kind = tostring(t:GetAttribute("WeaponType") or "")
-    return tip == "Blox Fruit" or kind == "Blox Fruit" or kind == "Demon Fruit"
+local FRUIT_ALIASES = {
+    buddha     = { "Human-Human: Buddha", "Buddha-Buddha" },
+    humanbuddha= { "Human-Human: Buddha", "Buddha-Buddha" },
+    phoenix    = { "Bird-Bird: Phoenix", "Phoenix-Phoenix" },
+    birdphoenix= { "Bird-Bird: Phoenix", "Phoenix-Phoenix" },
+    falcon     = { "Bird-Bird: Falcon", "Falcon-Falcon", "Eagle-Eagle" },
+    birdfalcon = { "Bird-Bird: Falcon", "Falcon-Falcon" },
+    eagle      = { "Eagle-Eagle", "Falcon-Falcon", "Bird-Bird: Falcon" },
+    blade      = { "Blade-Blade", "Chop-Chop" },
+    chop       = { "Blade-Blade", "Chop-Chop" },
+    portal     = { "Portal-Portal", "Door-Door" },
+    door       = { "Portal-Portal", "Door-Door" },
+    pain       = { "Pain-Pain", "Paw-Paw" },
+    paw        = { "Pain-Pain", "Paw-Paw" },
+    spider     = { "Spider-Spider", "String-String" },
+    string     = { "Spider-Spider", "String-String" },
+    ghost      = { "Ghost-Ghost", "Revive-Revive" },
+    revive     = { "Ghost-Ghost", "Revive-Revive" },
+    spirit     = { "Spirit-Spirit", "Soul-Soul" },
+    soul       = { "Spirit-Spirit", "Soul-Soul" },
+    rocket     = { "Rocket-Rocket", "Kilo-Kilo" },
+    kilo       = { "Rocket-Rocket", "Kilo-Kilo" },
+    trex       = { "T-Rex-T-Rex" },
+    dragon     = { "Dragon-Dragon", "Dragon (West)-Dragon (West)", "Dragon (East)-Dragon (East)" },
+    dragonwest = { "Dragon (West)-Dragon (West)", "Dragon-Dragon" },
+    dragoneast = { "Dragon (East)-Dragon (East)", "Dragon-Dragon" },
+}
+
+local failedStoreUntil = setmetatable({}, { __mode = "k" })
+local nextStoreAt, nextGachaAt = 0, os.clock() + 4
+local watchedBag, watchedChar, bagFruitConn, charFruitConn = nil, nil, nil, nil
+
+local function invokeCommTimeout(timeoutSec, ...)
+    local done, ok, res = false, false, nil
+    local args = table.pack(...)
+    local th = task.spawn(function()
+        ok, res = pcall(function()
+            return CommF:InvokeServer(table.unpack(args, 1, args.n))
+        end)
+        done = true
+    end)
+    local deadline = os.clock() + (timeoutSec or 3.5)
+    while not done and not S.Destroyed and os.clock() < deadline do
+        task.wait(0.05)
+    end
+    if not done then
+        pcall(task.cancel, th)
+        return false, "TIMEOUT"
+    end
+    return ok, res
 end
 
-local function storeAllFruits()
-    local found = {}
-    for _, container in ipairs({ lp:FindFirstChildOfClass("Backpack"), char() }) do
+-- Chỉ nhận diện TRÁI ÁC QUỶ VẬT LÝ (chưa ăn), bỏ qua kỹ năng Trái đã ăn (ToolTip == "Blox Fruit")
+local function isPhysicalFruit(tool)
+    if not (tool and tool:IsA("Tool")) then return false end
+    if tostring(tool.ToolTip or "") == "Blox Fruit" then return false end
+    if tool:FindFirstChild("EatRemote") ~= nil then return true end
+    if tool:GetAttribute("OriginalName") ~= nil then return true end
+    if tool.Name:find("Fruit", 1, true) and tool:FindFirstChild("Fruit") ~= nil then return true end
+    return tool.Name:match("%s+[Ff]ruit$") ~= nil
+end
+
+local function buildFruitStoreCodes(item)
+    local codes, seen = {}, {}
+    local function push(c)
+        if type(c) == "string" and c ~= "" and not seen[c] then
+            seen[c] = true
+            codes[#codes + 1] = c
+        end
+    end
+
+    local orig = item:GetAttribute("OriginalName")
+    if type(orig) == "string" and orig ~= "" then
+        push(orig)
+        if not orig:find("-", 1, true) then push(orig .. "-" .. orig) end
+    end
+
+    local base = item.Name:gsub("%s+[Ff]ruit$", ""):gsub("^[Tt]rái%s+", ""):match("^%s*(.-)%s*$") or ""
+    if base ~= "" then
+        if base:find("-", 1, true) then
+            push(base)
+        else
+            push(base .. "-" .. base)
+        end
+        local key = base:lower():gsub("[^a-z0-9]", "")
+        local aliases = FRUIT_ALIASES[key]
+        if aliases then
+            for _, al in ipairs(aliases) do push(al) end
+        end
+    end
+
+    push(item.Name)
+    return codes
+end
+
+local function hasUnstoredPhysicalFruit()
+    local now = os.clock()
+    for _, container in ipairs({ char(), lp:FindFirstChildOfClass("Backpack") }) do
         if container then
-            for _, t in ipairs(container:GetChildren()) do
-                if isFruitTool(t) then found[#found + 1] = t end
+            for _, item in ipairs(container:GetChildren()) do
+                if isPhysicalFruit(item) and (not failedStoreUntil[item] or now >= failedStoreUntil[item]) then
+                    return true
+                end
             end
         end
     end
-    for _, t in ipairs(found) do
-        if not (S.Running and not S.Destroyed) then break end
-        local function stillOwned()
-            return t.Parent ~= nil and (t.Parent == lp:FindFirstChildOfClass("Backpack") or t.Parent == char())
+    return false
+end
+
+local function refreshFruitDisplay(extraNote)
+    local note = extraNote and (" (" .. extraNote .. ")") or ""
+    S.FruitText = string.format("🍎 Đã cất: %d%s | Random: %s", S.FruitStored, note, S.FruitRandomInfo)
+end
+
+local function bindFruitWatchers()
+    local bp = lp:FindFirstChildOfClass("Backpack")
+    if bp ~= watchedBag then
+        if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
+        watchedBag = bp
+        if bp then
+            bagFruitConn = bp.ChildAdded:Connect(function(ch)
+                if not S.Destroyed and isPhysicalFruit(ch) then nextStoreAt = 0 end
+            end)
         end
-        local original = t:GetAttribute("OriginalName")
-        pcall(function() CommF:InvokeServer("StoreFruit", original or t.Name, t) end)
-        task.wait(0.4)
-        if stillOwned() then
-            -- Thử lại bằng tên hiển thị nếu tên gốc bị từ chối
-            pcall(function() CommF:InvokeServer("StoreFruit", t.Name, t) end)
-            task.wait(0.4)
-        end
-        if not stillOwned() then S.FruitStored += 1 end
     end
-    S.FruitText = string.format("🍎 Đã cất: %d trái | Random: %s", S.FruitStored, S.FruitRandomInfo)
+    local c = char()
+    if c ~= watchedChar then
+        if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
+        watchedChar = c
+        if c then
+            charFruitConn = c.ChildAdded:Connect(function(ch)
+                if not S.Destroyed and isPhysicalFruit(ch) then nextStoreAt = 0 end
+            end)
+        end
+    end
+end
+
+local function storeAllFruits()
+    if Cfg.AutoStoreFruit == false then return false end
+    local storedAny = false
+    local fullName = nil
+    local now = os.clock()
+
+    for _, container in ipairs({ char(), lp:FindFirstChildOfClass("Backpack") }) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if not (S.Running and not S.Destroyed) then break end
+                if isPhysicalFruit(item) and item.Parent then
+                    local skipUntil = failedStoreUntil[item]
+                    if not skipUntil or now >= skipUntil then
+                        local codes = buildFruitStoreCodes(item)
+                        local stored = false
+                        for _, code in ipairs(codes) do
+                            local ok, res = invokeCommTimeout(3.5, "StoreFruit", code, item)
+                            local stillInPlayer = item.Parent ~= nil
+                                and (item.Parent == char() or item.Parent == lp:FindFirstChildOfClass("Backpack"))
+                            if ok and (res == true or not stillInPlayer) then
+                                stored = true
+                                storedAny = true
+                                S.FruitStored += 1
+                                break
+                            end
+                            local msg = tostring(res or ""):lower()
+                            if msg:find("full", 1, true) or msg:find("already", 1, true) or msg:find("max", 1, true) then
+                                break
+                            end
+                        end
+                        if not stored and item.Parent then
+                            -- Kho đã đầy trái này (1/1): tạm ngưng thử lại trên trái trùng trong 45s để không spam remote
+                            failedStoreUntil[item] = os.clock() + 45
+                            fullName = item.Name:gsub("%s+[Ff]ruit$", "")
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    refreshFruitDisplay(fullName and ("trùng " .. fullName) or nil)
+    return storedAny
 end
 
 local function tryRandomFruit()
-    local ok, res = pcall(function() return CommF:InvokeServer("Cousin", "Buy") end)
-    if not ok then
-        S.FruitRandomInfo = "lỗi remote"
-    elseif type(res) == "string" then
-        S.FruitRandomInfo = res:sub(1, 22)
-    elseif res then
-        S.FruitRandomInfo = "đã mua!"
+    if Cfg.AutoRandomFruit == false or S.Hopping or not lp.Team then return end
+    -- Gacha Blox Fruits cần bước "Check" khởi tạo phiên trước khi "Buy"
+    local _, resCheck = invokeCommTimeout(3.5, "Cousin", "Check")
+    task.wait(0.15)
+    local okBuy, resBuy = invokeCommTimeout(3.5, "Cousin", "Buy")
+
+    if okBuy and resBuy == true then
+        S.FruitRolled += 1
+        S.FruitRandomInfo = string.format("đã quay #%d!", S.FruitRolled)
+        nextGachaAt = os.clock() + math.max(30, tonumber(Cfg.RandomFruitInterval) or 60)
+        -- Vừa random ra trái mới -> quét cất ngay lập tức vào kho
+        if Cfg.AutoStoreFruit ~= false then
+            for _ = 1, 6 do
+                task.wait(0.25)
+                if S.Destroyed or not S.Running then break end
+                if storeAllFruits() and not hasUnstoredPhysicalFruit() then break end
+            end
+        end
+    elseif resBuy == "TIMEOUT" or not okBuy then
+        S.FruitRandomInfo = "mạng trễ, thử lại..."
+        nextGachaAt = os.clock() + 15
     else
-        S.FruitRandomInfo = "chưa đủ điều kiện"
+        local raw = tostring(resBuy ~= nil and resBuy or resCheck or "")
+        local low = raw:lower()
+        if low:find("time", 1, true) or low:find("wait", 1, true) or low:find("hour", 1, true) or low:find("minute", 1, true) or raw:find("%d+:%d+") then
+            local timer = raw:match("(%d+:%d+:%d+)") or raw:match("(%d+:%d+)")
+            S.FruitRandomInfo = timer and ("hồi " .. timer) or "đang hồi 2h"
+        elseif low:find("money", 1, true) or low:find("beli", 1, true) or low:find("afford", 1, true) then
+            S.FruitRandomInfo = "thiếu Beli"
+        elseif raw ~= "" and raw ~= "false" and raw ~= "nil" then
+            S.FruitRandomInfo = raw:sub(1, 22)
+        else
+            S.FruitRandomInfo = "đang hồi chiêu"
+        end
+        nextGachaAt = os.clock() + math.max(30, tonumber(Cfg.RandomFruitInterval) or 60)
     end
-    S.FruitText = string.format("🍎 Đã cất: %d trái | Random: %s", S.FruitStored, S.FruitRandomInfo)
+    refreshFruitDisplay()
 end
 
 -- Luồng chạy tổng hợp (1 -> 6)
@@ -2149,17 +2401,19 @@ local function runPipeline()
     stageRebalanceStats("4/6 Reset & Chia chỉ số")
 
     if not S.Running or S.Hopping then return end
-    stageFarmMastery("5/6 Mastery Buddy Sword", { "Buddy Sword" }, tonumber(Cfg.BuddyMastery) or 600, "melee")
+    S.BuddyTarget = tonumber(Cfg.BuddyMastery) or 300
+    S.BowTarget = tonumber(Cfg.BowMastery) or 250
+    stageFarmMastery("5/6 Mastery Buddy Sword", { "Buddy Sword" }, S.BuddyTarget, "melee")
 
     if not S.Running or S.Hopping then return end
-    stageFarmMastery("6/6 Mastery Venom Bow", { "Venom Bow", "Serpent Bow" }, tonumber(Cfg.BowMastery) or 600, "bow")
+    stageFarmMastery("6/6 Mastery Venom Bow", { "Venom Bow", "Serpent Bow" }, S.BowTarget, "bow")
 
     if S.Running and not S.Hopping then
         clearHoldPosition()
         AimEngine:Clear()
         cancelTween()
         stageRebalanceStats("Hoàn tất cân bằng chỉ số")
-        say("Hoàn thành!", "Đã lấy đủ vũ khí, cân bằng 4 chỉ số & đạt tối đa Mastery!")
+        say("Hoàn thành!", "Đã mở đủ all chiêu Buddy Sword & Venom Bow + chia đều 4 chỉ số!")
     end
 end
 
@@ -2174,18 +2428,21 @@ local statsWorker = task.spawn(function()
     end
 end)
 
--- Vòng lặp nền: cất trái ác quỷ từ xa + tự động random trái
+-- Vòng lặp nền: bắt sự kiện có trái mới -> cất trái ác quỷ từ xa + tự động random trái
 local fruitWorker = task.spawn(function()
-    local nextRandomAt = os.clock() + 10
     while not S.Destroyed do
-        if S.Running and alive() then
-            if Cfg.AutoStoreFruit ~= false then pcall(storeAllFruits) end
-            if Cfg.AutoRandomFruit ~= false and os.clock() >= nextRandomAt then
-                nextRandomAt = os.clock() + math.max(15, tonumber(Cfg.RandomFruitInterval) or 60)
+        if S.Running and lp.Team then
+            pcall(bindFruitWatchers)
+            local now = os.clock()
+            if Cfg.AutoStoreFruit ~= false and (now >= nextStoreAt or hasUnstoredPhysicalFruit()) then
+                pcall(storeAllFruits)
+                nextStoreAt = os.clock() + 1.8
+            end
+            if Cfg.AutoRandomFruit ~= false and not S.Hopping and now >= nextGachaAt then
                 pcall(tryRandomFruit)
             end
         end
-        task.wait(2.5)
+        task.wait(0.8)
     end
 end)
 
@@ -2428,7 +2685,7 @@ local function makeMasteryCard(title, posScale, offsetLeft)
         BackgroundTransparency = 1,
     }, card)
     return make("TextLabel", {
-        Text = "0 / 600",
+        Text = "0 / 300",
         Font = Enum.Font.GothamBold,
         TextSize = 18,
         TextColor3 = C.Pastel,
@@ -2628,8 +2885,8 @@ connect(RunService.RenderStepped, function(dt)
         end
         lStage.Text = "▶ " .. S.Stage
         lStatus.Text = S.Status
-        lBuddy.Text = S.Buddy .. " / " .. tostring(Cfg.BuddyMastery)
-        lBow.Text   = S.Bow   .. " / " .. tostring(Cfg.BowMastery)
+        lBuddy.Text = S.Buddy .. " / " .. tostring(S.BuddyTarget or Cfg.BuddyMastery)
+        lBow.Text   = S.Bow   .. " / " .. tostring(S.BowTarget or Cfg.BowMastery)
         lStats.Text = S.StatsText .. "\n" .. S.FruitText
     end
     local pulse = math.sin(animT * 3.2) * 3
@@ -2646,6 +2903,8 @@ function API.Destroy()
     if farmThread then pcall(task.cancel, farmThread); farmThread = nil end
     if statsWorker then pcall(task.cancel, statsWorker); statsWorker = nil end
     if fruitWorker then pcall(task.cancel, fruitWorker); fruitWorker = nil end
+    if bagFruitConn then pcall(function() bagFruitConn:Disconnect() end); bagFruitConn = nil end
+    if charFruitConn then pcall(function() charFruitConn:Disconnect() end); charFruitConn = nil end
     stopRuntimeState()
     AimEngine:Destroy()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
