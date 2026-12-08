@@ -19,16 +19,26 @@ local function def(k, v)
     if Cfg[k] == nil then Cfg[k] = v end
 end
 
--- Tự nâng cấp mốc 600 cũ của phiên chạy trước sang mốc mở đủ toàn bộ chiêu
+-- Tự nâng cấp mốc 600 cũ và hạ tốc bay cũ (260/275 gây anti-cheat giật về Castle) xuống 220 chuẩn
 if Cfg._MasteryModeV2 ~= true then
     if Cfg.BuddyMastery == 600 then Cfg.BuddyMastery = nil end
     if Cfg.BowMastery == 600 then Cfg.BowMastery = nil end
     Cfg._MasteryModeV2 = true
 end
+if Cfg._SafeFlightV3 ~= true then
+    if type(Cfg.TweenSpeed) == "number" and Cfg.TweenSpeed > 230 then
+        Cfg.TweenSpeed = 220
+    end
+    if Cfg.BossWaitSeconds == 7 then
+        Cfg.BossWaitSeconds = 4
+    end
+    Cfg._SafeFlightV3 = true
+end
 
 def("SelectTeam", "Pirates")      -- "Pirates" hoặc "Marines"
 def("AutoTravelSea3", true)       -- Tự chuyển sang Sea 3 nếu đang ở Sea 1/2
-def("TweenSpeed", 260)            -- Tốc độ bay an toàn, mượt
+def("AutoSetSpawn", true)         -- Tự động lưu điểm hồi sinh tại đảo đang đánh (Đảo Kem / Hydra / Tiki)
+def("TweenSpeed", 220)            -- Tốc độ bay chuẩn 220 (KHÔNG bị anti-cheat Blox Fruits giật ngược về Castle)
 def("AllSkillsOnly", true)        -- Tự động lấy đúng mốc Mastery mở khoá toàn bộ chiêu của vũ khí
 def("BuddyMastery", 300)          -- Buddy Sword mở đủ all chiêu (Z=150, X=300)
 def("BowMastery", 250)            -- Venom Bow mở đủ all chiêu (tự dò chuẩn từ MovesetModules nếu khác)
@@ -43,7 +53,7 @@ def("AutoRandomFruit", true)      -- Tự động random trái ác quỷ (Cousin
 def("RandomFruitInterval", 60)    -- Giây giữa 2 lần thử random
 def("AutoStoreFruit", true)       -- Tự động cất trái ác quỷ vào kho từ xa
 def("AutoHopBoss", true)          -- Tự động Hop Server khi boss chưa ra hoặc đánh xong không rớt đồ
-def("BossWaitSeconds", 7)         -- Thời gian chờ stream quái sau khi bay tới điểm spawn boss
+def("BossWaitSeconds", 4)         -- Thời gian chờ stream boss tại đúng 1 điểm spawn duy nhất (nhanh, không bay lặp)
 def("HopRegion", "")              -- Lọc vùng hop (vd: "Singapore"), để "" là mọi vùng
 def("HopMinPlayers", 3)          -- Chỉ hop vào server có ít nhất N người
 def("HopCombatWait", 8)          -- Chờ tối đa N giây cho hết combat trước khi hop
@@ -81,6 +91,7 @@ local Lighting = game:GetService("Lighting")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
+local CollectionService = game:GetService("CollectionService")
 local VIM = pcall(game.GetService, game, "VirtualInputManager") and game:GetService("VirtualInputManager") or nil
 local VU = pcall(game.GetService, game, "VirtualUser") and game:GetService("VirtualUser") or nil
 
@@ -146,7 +157,13 @@ local S = {
     FruitRandomInfo = "chờ",
     RefundTried = false,
     Rebalancing = false,
-    HoldCFrame = nil,     -- Khóa cứng toạ độ lơ lửng trên không mỗi khung hình vật lý
+    HoldCFrame = nil,     -- Khóa vị trí lơ lửng trên không mượt mà qua AlignPosition
+    IsFlying = false,
+    FlightGoalPos = nil,
+    FlightLookCF = nil,
+    FlightSpeed = 220,
+    SpawnConfirmedZone = nil,
+    ConfirmedSpawnValues = {},
     AimTarget = nil,      -- BasePart mục tiêu đang ngắm cho Bow / Skill
     AimActive = false,
 }
@@ -197,31 +214,114 @@ local function cancelTween()
         pcall(function() activeTween:Cancel() end)
         activeTween = nil
     end
+    S.IsFlying = false
 end
 
 local function clearHoldPosition()
     S.HoldCFrame = nil
+    if not S.IsFlying then
+        S.FlightGoalPos = nil
+        S.FlightLookCF = nil
+    end
+end
+
+-- Bộ điều khiển bay & lơ lửng bằng AlignPosition + AlignOrientation (mượt 100%, không giật camera hay quẫy tay chân)
+local moverRoot, moverHum, moverAtt, moverAlign, moverOrient = nil, nil, nil, nil, nil
+local savedStand, savedAutoRotate = false, true
+
+local function releaseFlightMover()
+    if moverAlign then pcall(function() moverAlign:Destroy() end); moverAlign = nil end
+    if moverOrient then pcall(function() moverOrient:Destroy() end); moverOrient = nil end
+    if moverAtt then pcall(function() moverAtt:Destroy() end); moverAtt = nil end
+    if moverHum and moverHum.Parent then
+        pcall(function()
+            moverHum.PlatformStand = savedStand
+            moverHum.AutoRotate = savedAutoRotate
+            moverHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+            moverHum:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
+            moverHum:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+            moverHum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            moverHum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        end)
+    end
+    if moverRoot and moverRoot.Parent then
+        local oldBv = moverRoot:FindFirstChild("CuongDzStabilizer")
+        if oldBv then oldBv:Destroy() end
+        moverRoot.AssemblyLinearVelocity = Vector3.zero
+        moverRoot.AssemblyAngularVelocity = Vector3.zero
+    end
+    moverRoot, moverHum = nil, nil
+end
+
+local function ensureFlightMover()
+    local r, h = root(), humanoid()
+    if not (r and h and alive()) then return false end
+
+    if moverRoot ~= r or moverHum ~= h or not moverAlign or moverAlign.Parent ~= r
+        or not moverOrient or moverOrient.Parent ~= r or not moverAtt or moverAtt.Parent ~= r then
+        releaseFlightMover()
+        moverRoot, moverHum = r, h
+        savedStand, savedAutoRotate = h.PlatformStand, h.AutoRotate
+
+        pcall(function()
+            h:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+            h:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+            h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+            h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            if h.Sit then h.Sit = false end
+            h.PlatformStand = true
+            h.AutoRotate = false
+        end)
+
+        moverAtt = Instance.new("Attachment")
+        moverAtt.Name = "CuongDzFlightAtt"
+        moverAtt.Parent = r
+
+        moverAlign = Instance.new("AlignPosition")
+        moverAlign.Name = "CuongDzAlignPos"
+        moverAlign.Mode = Enum.PositionAlignmentMode.OneAttachment
+        moverAlign.Attachment0 = moverAtt
+        moverAlign.MaxForce = 1e9
+        moverAlign.Responsiveness = 200
+        moverAlign.ApplyAtCenterOfMass = true
+        moverAlign.Position = r.Position
+        moverAlign.MaxVelocity = S.FlightSpeed or 275
+        moverAlign.Parent = r
+
+        moverOrient = Instance.new("AlignOrientation")
+        moverOrient.Name = "CuongDzAlignRot"
+        moverOrient.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        moverOrient.Attachment0 = moverAtt
+        moverOrient.MaxTorque = 1e9
+        moverOrient.Responsiveness = 200
+        moverOrient.CFrame = r.CFrame.Rotation
+        moverOrient.Parent = r
+    end
+
+    if h.Sit then h.Sit = false end
+    h.PlatformStand = true
+    h.AutoRotate = false
+
+    -- Dừng animation rơi tự do / bơi / chạy quẫy tay chân khi đang bay đường dài
+    if S.IsFlying then
+        local animator = h:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+                if tr.IsPlaying and (tr.Priority == Enum.AnimationPriority.Movement or tr.Priority == Enum.AnimationPriority.Core) then
+                    pcall(function() tr:Stop(0.1) end)
+                end
+            end
+        end
+    end
+    return true
 end
 
 local function setStabilizer(enable)
-    local r = root()
-    if not r then return end
-    local bv = r:FindFirstChild("CuongDzStabilizer")
-    if enable and S.Running and not S.Destroyed and alive() then
-        if not bv then
-            bv = Instance.new("BodyVelocity")
-            bv.Name = "CuongDzStabilizer"
-            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Velocity = Vector3.zero
-            bv.Parent = r
-        else
-            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Velocity = Vector3.zero
-        end
-        local h = humanoid()
-        if h and h.Sit then h.Sit = false end
-    elseif bv then
-        bv:Destroy()
+    if not (enable and S.Running and not S.Destroyed and alive()) then
+        releaseFlightMover()
+    else
+        ensureFlightMover()
     end
 end
 
@@ -235,23 +335,68 @@ local function restoreCollisions()
     table.clear(savedCollide)
 end
 
-connect(RunService.Stepped, function()
+-- Neo LoDPosition giúp Roblox stream NPC "Set Home Point" và Boss từ xa ngay khi bay tới
+local lodAnchorPart = nil
+local function setLodAnchor(pos)
+    if typeof(pos) ~= "Vector3" then return end
+    if lodAnchorPart and lodAnchorPart.Parent then
+        lodAnchorPart.Position = pos
+        return
+    end
+    local p = Instance.new("Part")
+    p.Name = "CuongDzStreamLOD"
+    p.Anchored = true
+    p.Transparency = 1
+    p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+    p.Size = Vector3.new(1, 1, 1)
+    p.Position = pos
+    p.Parent = Workspace.CurrentCamera or Workspace
+    pcall(function() CollectionService:AddTag(p, "LoDPosition") end)
+    lodAnchorPart = p
+end
+
+local function clearLodAnchor()
+    if lodAnchorPart then
+        pcall(function() lodAnchorPart:Destroy() end)
+        lodAnchorPart = nil
+    end
+end
+
+connect(RunService.PreSimulation, function()
     if S.Destroyed or not S.Running then return end
     local c = char()
-    if not c then return end
+    if not c or not alive() then return end
+
     for _, p in ipairs(c:GetDescendants()) do
         if p:IsA("BasePart") then
             if savedCollide[p] == nil then savedCollide[p] = p.CanCollide end
             if p.CanCollide then p.CanCollide = false end
         end
     end
-    setStabilizer(true)
-    if not S.Hopping and activeTween == nil and S.HoldCFrame ~= nil then
-        local r = c:FindFirstChild("HumanoidRootPart")
-        if r and alive() then
-            r.CFrame = S.HoldCFrame
-            r.AssemblyLinearVelocity = Vector3.zero
-            r.AssemblyAngularVelocity = Vector3.zero
+
+    local goalPos = S.FlightGoalPos or (S.HoldCFrame and S.HoldCFrame.Position)
+    local lookCF = S.FlightLookCF or (S.HoldCFrame and S.HoldCFrame.Rotation)
+    if goalPos and ensureFlightMover() then
+        local r = moverRoot
+        local dist = r and (r.Position - goalPos).Magnitude or 0
+        moverAlign.Enabled = true
+        -- TUYỆT ĐỐI KHÔNG gán thẳng r.CFrame vượt khoảng cách và luôn giới hạn vận tốc <= 230 khi cách xa > 18 studs
+        -- để server Blox Fruits không bao giờ kích hoạt anti-cheat giật ngược về Castle on the Sea!
+        if S.IsFlying or S.Hopping or dist > 18 then
+            moverAlign.MaxVelocity = math.min(230, S.FlightSpeed or 220)
+        else
+            moverAlign.MaxVelocity = 300
+        end
+        moverAlign.Position = goalPos
+        if lookCF then
+            moverOrient.Enabled = true
+            moverOrient.CFrame = lookCF
+        end
+    elseif moverAlign then
+        local r = moverRoot
+        if r then
+            moverAlign.MaxVelocity = 220
+            moverAlign.Position = r.Position
         end
     end
 end)
@@ -278,6 +423,9 @@ local function safeLookCFrame(standPos, lookPos)
     return CFrame.lookAt(standPos, lookPos)
 end
 
+-- Khai báo trước hàm travel để positionNearTarget gọi được khi ở xa mục tiêu
+local travel
+
 local function positionNearTarget(targetPos, height, horizOffset)
     local r = root()
     if not r then return end
@@ -285,21 +433,23 @@ local function positionNearTarget(targetPos, height, horizOffset)
     local flat = Vector3.new(myPos.X - targetPos.X, 0, myPos.Z - targetPos.Z)
     local dir = flat.Magnitude > 0.2 and flat.Unit or Vector3.new(0, 0, 1)
     local standPos = targetPos + Vector3.new(0, height, 0) + dir * math.max(1.2, horizOffset)
-    -- Nếu còn cách điểm đứng > 55 studs thì bay Tween tới trước để chống giật ngược (rubber-band)
-    if (myPos - standPos).Magnitude > 55 then
+    if (myPos - standPos).Magnitude > 45 then
         travel(CFrame.new(standPos))
         r = root()
         if not r then return end
     end
-    cancelTween()
+    S.IsFlying = false
     local cf = safeLookCFrame(standPos, targetPos)
     S.HoldCFrame = cf
-    r.CFrame = cf
-    r.AssemblyLinearVelocity = Vector3.zero
-    r.AssemblyAngularVelocity = Vector3.zero
+    S.FlightGoalPos = cf.Position
+    S.FlightLookCF = cf.Rotation
+    if ensureFlightMover() then
+        moverAlign.Position = cf.Position
+        moverOrient.CFrame = cf.Rotation
+    end
 end
 
--- Tự động bay vọt lên trời +95 studs hồi máu nếu máu tụt xuống dưới ngưỡng an toàn
+-- Tự động bay lên trời +90 studs bằng vận tốc vật lý hợp lệ (KHÔNG teleport CFrame tức thời tránh giật về Castle)
 local function checkLowHpRetreat(stageTitle, refPos)
     local h = humanoid()
     local r = root()
@@ -311,11 +461,12 @@ local function checkLowHpRetreat(stageTitle, refPos)
     cancelTween()
     AimEngine:Clear()
     local safeOrigin = refPos or r.Position
-    local skyPos = Vector3.new(safeOrigin.X, math.max(safeOrigin.Y, r.Position.Y) + 95, safeOrigin.Z)
+    local skyPos = Vector3.new(safeOrigin.X, math.max(safeOrigin.Y, r.Position.Y) + 90, safeOrigin.Z)
     local skyCF = safeLookCFrame(skyPos, skyPos + Vector3.new(0, 0, -5))
+    S.IsFlying = false
     S.HoldCFrame = skyCF
-    r.CFrame = skyCF
-    r.AssemblyLinearVelocity = Vector3.zero
+    S.FlightGoalPos = skyCF.Position
+    S.FlightLookCF = skyCF.Rotation
 
     local resumePct = tonumber(Cfg.SafeHpResumePct) or 0.75
     while S.Running and not S.Destroyed and not S.Hopping and alive() do
@@ -325,53 +476,89 @@ local function checkLowHpRetreat(stageTitle, refPos)
         local pct = h.Health / math.max(1, h.MaxHealth)
         if pct >= resumePct then break end
         S.HoldCFrame = skyCF
-        r.CFrame = skyCF
-        r.AssemblyLinearVelocity = Vector3.zero
-        say(stageTitle, string.format("Máu thấp (%d%%) -> Đang lơ lửng trên cao hồi máu (%d%%)...",
+        S.FlightGoalPos = skyCF.Position
+        S.FlightLookCF = skyCF.Rotation
+        say(stageTitle, string.format("Máu thấp (%d%%) -> Đang bay lên cao hồi máu (%d%%)...",
             math.floor(pct * 100), math.floor(resumePct * 100)))
         task.wait(0.25)
     end
     return true
 end
 
--- Bay mượt bằng TweenService, có kiểm tra kẹt ghế, chết, dừng hoặc hop
-local function travel(targetCF)
+-- Bay vật lý siêu mượt ở tốc độ an toàn 220 (chống anti-cheat giật ngược về Castle on the Sea)
+travel = function(targetCF)
     local r = root()
     if not (r and alive() and S.Running and not S.Hopping) then return false end
-    clearHoldPosition()
+    cancelTween()
     local dest = targetCF.Position
-    local dist = (r.Position - dest).Magnitude
-    if dist <= 12 then
-        r.CFrame = safeLookCFrame(dest, dest + targetCF.LookVector * 5)
-        r.AssemblyLinearVelocity = Vector3.zero
+    local startDist = (r.Position - dest).Magnitude
+    if startDist <= 10 then
+        local arriveCF = safeLookCFrame(dest, dest + Vector3.new(0, 0, -5))
+        S.IsFlying = false
+        S.HoldCFrame = arriveCF
+        S.FlightGoalPos = dest
+        S.FlightLookCF = arriveCF.Rotation
         return true
     end
-    cancelTween()
-    setStabilizer(true)
-    local speed = math.clamp(tonumber(Cfg.TweenSpeed) or 260, 80, 450)
-    local goalCF = safeLookCFrame(dest, dest + Vector3.new(0, 0, -5))
-    local tw = TS:Create(r, TweenInfo.new(dist / speed, Enum.EasingStyle.Linear), { CFrame = goalCF })
-    activeTween = tw
-    local done = false
-    local conn = tw.Completed:Connect(function() done = true end)
-    tw:Play()
-    while not done and S.Running and not S.Destroyed and not S.Hopping and alive() do
-        local h = humanoid()
-        if h and h.Sit then h.Sit = false end
+
+    -- Khi bay đường dài xuyên đảo (> 800 studs), khóa cứng tốc độ <= 225 để server không bao giờ rollback vị trí
+    local cfgSpeed = math.clamp(tonumber(Cfg.TweenSpeed) or 220, 90, 300)
+    local speed = startDist > 800 and math.min(cfgSpeed, 225) or math.min(cfgSpeed, 250)
+    S.FlightSpeed = speed
+    S.HoldCFrame = nil
+    S.IsFlying = true
+    setLodAnchor(dest)
+    ensureFlightMover()
+
+    local prevPos = r.Position
+    while S.Running and not S.Destroyed and not S.Hopping and alive() do
         r = root()
-        if r then
+        if not r then break end
+        local cur = r.Position
+
+        -- Nếu bị server giật lùi đột ngột > 400 studs, dừng tại chỗ 0.5s để đồng bộ lại mốc vị trí với server
+        if (cur - prevPos).Magnitude > 400 and (cur - dest).Magnitude > (prevPos - dest).Magnitude + 250 then
+            S.FlightGoalPos = cur
+            if moverAlign then moverAlign.Position = cur end
             r.AssemblyLinearVelocity = Vector3.zero
-            if (r.Position - dest).Magnitude <= 10 then
-                done = true
-                break
-            end
+            task.wait(0.5)
+            r = root()
+            if not (r and S.Running and not S.Hopping and alive()) then break end
+            cur = r.Position
+            S.FlightSpeed = 210
         end
-        task.wait(0.08)
+        prevPos = cur
+
+        local delta = dest - cur
+        local dist = delta.Magnitude
+        if dist <= 10 then
+            break
+        end
+
+        local flat = Vector3.new(delta.X, 0, delta.Z)
+        local flatDist = flat.Magnitude
+        local lookDir = flatDist > 0.5 and flat.Unit or Vector3.new(0, 0, -1)
+        S.FlightLookCF = CFrame.lookAt(Vector3.zero, lookDir)
+
+        -- Khi bay đường dài qua biển/đảo (> 140 studs), giữ độ cao hành trình >= 175 để không chạm mặt nước
+        if flatDist > 140 and cur.Y < 165 and dest.Y < 165 then
+            S.FlightGoalPos = Vector3.new(dest.X, 175, dest.Z)
+        else
+            S.FlightGoalPos = dest
+        end
+
+        task.wait(0.05)
     end
-    conn:Disconnect()
-    if activeTween == tw then activeTween = nil end
-    pcall(function() tw:Cancel() end)
-    return done and alive() and S.Running and not S.Hopping
+
+    S.IsFlying = false
+    if alive() and S.Running and not S.Hopping then
+        local finalCF = safeLookCFrame(dest, dest + Vector3.new(0, 0, -5))
+        S.HoldCFrame = finalCF
+        S.FlightGoalPos = dest
+        S.FlightLookCF = finalCF.Rotation
+        return true
+    end
+    return false
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -1400,7 +1587,7 @@ local function scanServerBrowser(browser)
             inFlight += 1
             task.spawn(worker, pages[launched])
         end
-        if #pool >= 12 or (launched >= 20 and inFlight <= 0) then break end
+        if #pool >= 6 or (launched >= 16 and inFlight <= 0) then break end
         task.wait(0.1)
     end
     shuffleList(pool)
@@ -1479,25 +1666,36 @@ local function hopServer(reason)
     if S.Hopping or S.Destroyed then return end
     S.Hopping = true
     reason = reason or "Đổi server"
-    clearHoldPosition()
+    clearLodAnchor()
     cancelTween()
     releaseHeldInput()
     AimEngine:Clear()
 
-    -- Bay lên cao tránh quái / bị đánh trong lúc chờ teleport
+    -- Giữ nhân vật đứng yên hợp lệ (TUYỆT ĐỐI KHÔNG gán r.CFrame + 250 tức thời vì sẽ bị anti-cheat giật về Castle!)
     local r = root()
+    local curStatus = readCombatStatus()
     if r and alive() then
-        r.CFrame = CFrame.new(r.Position + Vector3.new(0, 250, 0))
-        r.AssemblyLinearVelocity = Vector3.zero
+        if curStatus == "COMBAT" or curStatus == "RISK" then
+            -- Chỉ khi đang dính Combat mới bay mượt lên cao +110 studs bằng vận tốc vật lý 215
+            S.FlightSpeed = 215
+            S.FlightGoalPos = r.Position + Vector3.new(0, 110, 0)
+        else
+            -- Không dính Combat (vd: check không có boss) -> đứng yên tại chỗ và Hop ngay lập tức!
+            S.HoldCFrame = r.CFrame
+            S.FlightGoalPos = r.Position
+            S.FlightLookCF = r.CFrame.Rotation
+        end
     end
 
-    -- Chờ thoát combat tối đa HopCombatWait giây (không chặn vĩnh viễn)
-    local combatDeadline = os.clock() + (tonumber(Cfg.HopCombatWait) or 8)
-    while S.Running and not S.Destroyed and os.clock() < combatDeadline do
-        local st = readCombatStatus()
-        if st == "SAFE" or st == "NONE" then break end
-        say("Hop Server", reason .. " (chờ hết combat: " .. st .. ")")
-        task.wait(0.4)
+    -- Chỉ chờ nếu thực sự đang dính trạng thái InCombat
+    if curStatus == "COMBAT" or curStatus == "RISK" then
+        local combatDeadline = os.clock() + (tonumber(Cfg.HopCombatWait) or 8)
+        while S.Running and not S.Destroyed and os.clock() < combatDeadline do
+            local st = readCombatStatus()
+            if st == "SAFE" or st == "NONE" then break end
+            say("Hop Server", reason .. " (chờ hết combat: " .. st .. ")")
+            task.wait(0.35)
+        end
     end
 
     local browser = RS:FindFirstChild("__ServerBrowser")
@@ -1606,41 +1804,47 @@ local function stageGodhuman()
     task.wait(1.5)
 end
 
--- Tìm Boss trong workspace.Enemies hoặc ReplicatedStorage + lấy toạ độ spawn thật trong game
-local function locateBossAndSpawns(bossNames, fallbackCFs)
+-- Tìm Boss đang sống trong workspace.Enemies hoặc lấy ĐÚNG 1 toạ độ kiểm tra duy nhất (tránh bay lặp 1/3 -> 2/3 -> 3/3)
+local function findLiveBossInWorkspace(bossNames)
     local enemies = Workspace:FindFirstChild("Enemies")
     if enemies then
         for _, m in ipairs(enemies:GetChildren()) do
             if matchesNameList(m.Name, bossNames) and isValidMob(m) then
-                return m, nil
+                return m
             end
         end
     end
-    -- Boss còn sống nhưng chưa stream vào Workspace thì thường nằm trong ReplicatedStorage
+    return nil
+end
+
+local function locateBossSingleSpot(bossNames, fallbackCFs)
+    local live = findLiveBossInWorkspace(bossNames)
+    if live then
+        return live, nil, true
+    end
+
+    -- Nếu Boss còn sống trong server nhưng chưa stream vào Workspace, model sẽ nằm sẵn trong ReplicatedStorage
     for _, obj in ipairs(RS:GetChildren()) do
         if obj:IsA("Model") and matchesNameList(obj.Name, bossNames) then
             local h = obj:FindFirstChildOfClass("Humanoid")
             local r = obj:FindFirstChild("HumanoidRootPart")
-            if r and (not h or h.Health > 0) then
-                return nil, { CFrame.new(r.Position + Vector3.new(0, 20, 0)) }
+            if r and h and h.Health > 0 then
+                return nil, CFrame.new(r.Position + Vector3.new(0, 18, 0)), true
             end
         end
     end
-    -- Tìm trong _WorldOrigin.EnemySpawns
-    local spawns = {}
+
+    -- Lấy đúng 1 điểm spawn chuẩn duy nhất từ _WorldOrigin.EnemySpawns (hoặc fallbackCFs[1])
     local origin = Workspace:FindFirstChild("_WorldOrigin")
     local es = origin and origin:FindFirstChild("EnemySpawns")
     if es then
         for _, sp in ipairs(es:GetChildren()) do
             if sp:IsA("BasePart") and matchesNameList(sp.Name, bossNames) then
-                spawns[#spawns + 1] = CFrame.new(sp.Position + Vector3.new(0, 20, 0))
+                return nil, CFrame.new(sp.Position + Vector3.new(0, 18, 0)), false
             end
         end
     end
-    for _, cf in ipairs(fallbackCFs) do
-        spawns[#spawns + 1] = cf
-    end
-    return nil, spawns
+    return nil, fallbackCFs[1], false
 end
 
 -- Chọn vũ khí mạnh nhất để săn Boss (ưu tiên Godhuman -> Melee bất kỳ -> Kiếm bất kỳ)
@@ -1654,8 +1858,151 @@ local function equipBestBossWeapon()
     return nil
 end
 
--- Giai đoạn 2 & 3: Săn Boss lấy vật phẩm + Hop Server nếu boss không có hoặc đánh xong không rớt
-local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames)
+-- ═══════════════════════════════════════════════════════════════════════════
+-- HỆ THỐNG TỰ ĐỘNG LƯU ĐIỂM HỒI SINH (SET SPAWN POINT) TẠI ĐẢO ĐANG FARM
+--   Hỗ trợ: Đảo Kem (Ice Cream), Đảo Hydra, Đảo Tiki
+--   Giúp khi chết hoặc sau khi Hop Server sẽ hồi sinh ngay tại đảo đang đánh!
+-- ═══════════════════════════════════════════════════════════════════════════
+local SPAWN_ZONES = {
+    IceCream = {
+        Label    = "Đảo Kem (Ice Cream)",
+        DockPos  = Vector3.new(-918, 65, -10859),
+        Center   = Vector3.new(-820, 180, -10980),
+        Radius   = 1800,
+        Keywords = { "icecream", "ice cream", "cake", "loafer", "sweet" },
+    },
+    Hydra = {
+        Label    = "Đảo Hydra",
+        DockPos  = Vector3.new(5289, 1012, 392),
+        Center   = Vector3.new(5400, 600, 200),
+        Radius   = 2600,
+        Keywords = { "hydra", "amazon", "waterfall", "women" },
+    },
+    Tiki = {
+        Label    = "Đảo Tiki",
+        DockPos  = Vector3.new(-16218, 25, 436),
+        Center   = Vector3.new(-16480, 110, 380),
+        Radius   = 2000,
+        Keywords = { "tiki", "outpost" },
+    },
+}
+
+local nextSpawnAttemptAt = {}
+
+local function readSavedSpawnString()
+    local d = lp:FindFirstChild("Data")
+    local sp = d and d:FindFirstChild("SpawnPoint")
+    return sp and tostring(sp.Value or ""):lower() or ""
+end
+
+local function isSpawnAlreadyAtZone(zoneKey, zone)
+    local cur = readSavedSpawnString()
+    if cur ~= "" then
+        if S.ConfirmedSpawnValues[zoneKey] and cur == S.ConfirmedSpawnValues[zoneKey] then
+            S.SpawnConfirmedZone = zoneKey
+            return true
+        end
+        for _, kw in ipairs(zone.Keywords) do
+            if cur:find(kw, 1, true) then
+                S.SpawnConfirmedZone = zoneKey
+                S.ConfirmedSpawnValues[zoneKey] = cur
+                return true
+            end
+        end
+    end
+    return S.SpawnConfirmedZone == zoneKey and cur == ""
+end
+
+-- CHỈ tìm đúng Model NPC "Set Home Point" thật trên đảo (không dùng PlayerSpawns từ xa tránh gọi hụt!)
+local function findActualHomePointNPC(zone)
+    local bestPos, bestDist = nil, zone.Radius or 2000
+
+    for _, container in ipairs({ Workspace:FindFirstChild("NPCs"), RS:FindFirstChild("NPCs") }) do
+        if container then
+            for _, npc in ipairs(container:GetChildren()) do
+                if npc:IsA("Model") then
+                    local low = npc.Name:lower()
+                    if low == "set home point" or low:find("home point", 1, true) then
+                        local part = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
+                        local pos = part and part.Position
+                        if not pos then
+                            local ok, piv = pcall(function() return npc:GetPivot() end)
+                            if ok and typeof(piv) == "CFrame" then pos = piv.Position end
+                        end
+                        if pos then
+                            local d = (pos - zone.Center).Magnitude
+                            if d <= bestDist then
+                                bestPos, bestDist = pos, d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestPos
+end
+
+local function ensureIslandSpawnPoint(zoneKey, stageTitle)
+    if Cfg.AutoSetSpawn == false or not zoneKey then return end
+    local zone = SPAWN_ZONES[zoneKey]
+    if not zone then return end
+    if isSpawnAlreadyAtZone(zoneKey, zone) then return end
+
+    local now = os.clock()
+    if now < (nextSpawnAttemptAt[zoneKey] or 0) then return end
+    nextSpawnAttemptAt[zoneKey] = now + 25
+
+    if not alive() or not S.Running or S.Hopping then return end
+
+    local beforeSpawn = readSavedSpawnString()
+    setLodAnchor(zone.DockPos)
+
+    -- Nếu chưa thấy NPC "Set Home Point" do đứng ở đảo xa (vd: Castle on the Sea), bay mượt 220 tới đảo trước để stream NPC
+    local homePos = findActualHomePointNPC(zone)
+    if not homePos then
+        say(stageTitle, "Bay tới " .. zone.Label .. " để stream NPC lưu hồi sinh...")
+        if not travel(CFrame.new(zone.DockPos + Vector3.new(0, 8, 0))) then return end
+        local streamDeadline = os.clock() + 3.5
+        while S.Running and not S.Hopping and os.clock() < streamDeadline do
+            homePos = findActualHomePointNPC(zone)
+            if homePos then break end
+            task.wait(0.25)
+        end
+    end
+
+    if not homePos or not S.Running or S.Hopping then
+        return
+    end
+
+    say(stageTitle, "Đang đứng cạnh NPC lưu hồi sinh tại " .. zone.Label .. "...")
+    if travel(CFrame.new(homePos + Vector3.new(0, 3, 2))) then
+        task.wait(0.4)
+        local confirmed = false
+        for _ = 1, 3 do
+            if not S.Running or S.Hopping then break end
+            local ok, res = false, nil
+            pcall(function()
+                ok, res = true, CommF:InvokeServer("SetSpawnPoint")
+            end)
+            task.wait(0.4)
+            local afterSpawn = readSavedSpawnString()
+            if (afterSpawn ~= "" and afterSpawn ~= beforeSpawn) or res == true or isSpawnAlreadyAtZone(zoneKey, zone) then
+                confirmed = true
+                S.SpawnConfirmedZone = zoneKey
+                if afterSpawn ~= "" then S.ConfirmedSpawnValues[zoneKey] = afterSpawn end
+                break
+            end
+        end
+        if confirmed then
+            say(stageTitle, "Đã lưu điểm hồi sinh tại " .. zone.Label .. "!")
+            nextSpawnAttemptAt[zoneKey] = os.clock() + 300
+        end
+    end
+end
+
+-- Giai đoạn 2 & 3: Săn Boss lấy vật phẩm + Set Spawn tại đảo + Hop Server nếu boss không có hoặc đánh xong không rớt
+local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames, spawnZoneKey)
     local primaryDrop = dropNames[1]
     local function ownsAnyDrop(force)
         for _, dName in ipairs(dropNames) do
@@ -1678,25 +2025,27 @@ local function stageBossHunt(stageTitle, bossNames, fallbackCFs, dropNames)
             return
         end
 
-        local boss, spawnList = locateBossAndSpawns(bossNames, fallbackCFs)
+        ensureIslandSpawnPoint(spawnZoneKey, stageTitle)
+        if not S.Running or S.Hopping then break end
 
-        -- Nếu chưa thấy boss ngay trong workspace.Enemies, bay tới điểm spawn để stream quái
-        if not boss and spawnList then
-            for idx, cf in ipairs(spawnList) do
-                if not S.Running or S.Hopping then break end
-                say(stageTitle, string.format("Bay tới vị trí %s (%d/%d)...", bossNames[1], idx, #spawnList))
-                if travel(cf) then
-                    local waitEnd = os.clock() + (tonumber(Cfg.BossWaitSeconds) or 7)
-                    while S.Running and not S.Hopping and os.clock() < waitEnd do
-                        boss = locateBossAndSpawns(bossNames, fallbackCFs)
-                        if boss then break end
-                        say(stageTitle, string.format("Đang quét %s (%.0fs)...", bossNames[1], math.max(0, waitEnd - os.clock())))
-                        task.wait(0.4)
-                    end
+        local boss, singleSpotCF, seenInRS = locateBossSingleSpot(bossNames, fallbackCFs)
+
+        -- Chỉ bay tới ĐÚNG 1 điểm spawn duy nhất (kèm LoDPosition) để kiểm tra, KHÔNG bay lặp 1/3 -> 2/3 -> 3/3
+        if not boss and singleSpotCF and S.Running and not S.Hopping then
+            setLodAnchor(singleSpotCF.Position)
+            say(stageTitle, string.format("Bay tới kiểm tra %s%s...", bossNames[1], seenInRS and " (đã phát hiện trong server)" or ""))
+            if travel(singleSpotCF) then
+                local waitSec = seenInRS and 6 or (tonumber(Cfg.BossWaitSeconds) or 4)
+                local waitEnd = os.clock() + waitSec
+                while S.Running and not S.Hopping and os.clock() < waitEnd do
+                    boss = findLiveBossInWorkspace(bossNames)
                     if boss then break end
+                    say(stageTitle, string.format("Đang quét %s (%.1fs)...", bossNames[1], math.max(0, waitEnd - os.clock())))
+                    task.wait(0.3)
                 end
             end
         end
+        clearLodAnchor()
 
         if boss and isValidMob(boss) then
             local killedOrGone = false
@@ -1846,6 +2195,7 @@ local function stageFarmMastery(stageTitle, toolCandidates, fallbackMastery, mod
     while S.Running and not S.Destroyed and getMastery(toolName) < currentTargetCap() do
         ensureTeamAndReady()
         distributeStatsEvenly()
+        ensureIslandSpawnPoint("Tiki", stageTitle)
         maintainBuffs(true)
 
         if not hasItem(toolName, false) then
@@ -2394,10 +2744,10 @@ local function runPipeline()
     stageGodhuman()
 
     if not S.Running then return end
-    stageBossHunt("2/6 Săn Cake Queen", { "Cake Queen" }, CAKE_QUEEN_FALLBACKS, { "Buddy Sword" })
+    stageBossHunt("2/6 Săn Cake Queen", { "Cake Queen" }, CAKE_QUEEN_FALLBACKS, { "Buddy Sword" }, "IceCream")
 
     if not S.Running or S.Hopping then return end
-    stageBossHunt("3/6 Săn Boss Hydra", { "Hydra Leader", "Island Empress" }, HYDRA_FALLBACKS, { "Venom Bow", "Serpent Bow" })
+    stageBossHunt("3/6 Săn Boss Hydra", { "Hydra Leader", "Island Empress" }, HYDRA_FALLBACKS, { "Venom Bow", "Serpent Bow" }, "Hydra")
 
     -- NGAY SAU KHI LẤY ĐỦ BUDDY SWORD & VENOM BOW: Reset & chia đều Melee / Defense / Sword / Gun trước khi đi farm Mastery!
     if not S.Running or S.Hopping then return end
@@ -3052,6 +3402,7 @@ end)
 local farmThread = nil
 
 local function stopRuntimeState()
+    clearLodAnchor()
     clearHoldPosition()
     cancelTween()
     releaseHeldInput()
